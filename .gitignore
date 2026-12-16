@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.env
+# Datasheets are often copyrighted: keep your own PDFs out of the repo.
+datasheets/*
+!datasheets/.gitkeep
