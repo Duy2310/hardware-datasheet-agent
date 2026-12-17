@@ -1,0 +1,298 @@
+"""Free backends that need no API key.
+
+- MockChat: no model at all. Searches the datasheets and shows the best passages.
+- OllamaChat: a free open model running on your own PC through Ollama
+  (https://ollama.com). It sees the best passages as text and answers from them.
+
+Both read the PDFs' text locally (pypdf), so scanned PDFs without a text layer
+won't work with them.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+
+from .base import Answer, BaseChat, CiteCallback, SourceIndex, TextCallback
+from .library import Datasheet, DatasheetError
+from .prompts import LOCAL_SYSTEM_PROMPT
+from .search import Passage, PassageIndex, matching_lines, passages_of
+
+DEFAULT_OLLAMA_MODEL = "llama3.1:8b"
+DEFAULT_OLLAMA_URL = "http://localhost:11434"
+
+
+class LocalChat(BaseChat):
+    """Shared by the local backends: page text, search and turn history."""
+
+    #: How much datasheet text one question may bring in.
+    excerpt_budget = 9000
+    top_k = 6
+    #: Drop passages scoring below this fraction of the best one.
+    min_relative = 0.1
+
+    def __init__(self, model: str) -> None:
+        super().__init__(model)
+        self._index: PassageIndex | None = None
+        self.turns: list[tuple[str, str]] = []  # (question, answer)
+
+    def add_datasheet(self, sheet: Datasheet) -> None:
+        if not sheet.has_text:
+            raise DatasheetError(
+                f"{sheet.title} has no text layer (probably a scanned PDF). The free "
+                "backends need text; try a different copy of the datasheet."
+            )
+        super().add_datasheet(sheet)
+        self._index = None
+
+    @property
+    def index(self) -> PassageIndex:
+        if self._index is None:
+            self._index = PassageIndex(passages_of(self.datasheets))
+        return self._index
+
+    def search_query(self, question: str) -> list[tuple[str, float]]:
+        # Include the previous question at a lower weight, so follow-ups like
+        # "and pin 5?" still find the part being discussed.
+        query = [(question, 1.0)]
+        if self.turns:
+            query.append((self.turns[-1][0], 0.3))
+        return query
+
+    def find_passages(self, question: str) -> list[Passage]:
+        found = self.index.search(
+            self.search_query(question),
+            top_k=self.top_k,
+            budget_chars=self.excerpt_budget,
+            min_relative=self.min_relative,
+        )
+        if not found:
+            # Nothing matched: fall back to the start of each datasheet (the summary).
+            found = [p for p in self.index.passages if p.page == 1][: len(self.datasheets)]
+        return found
+
+
+class MockChat(LocalChat):
+    """Answers with the matching passages themselves. Useful to try the tool and
+    to check what the search finds, with no model installed."""
+
+    backend_name = "mock (no AI model)"
+    #: Fewer passages than a model gets, since you read them yourself.
+    top_k = 3
+    min_relative = 0.25
+
+    def __init__(self, model: str = "mock") -> None:
+        super().__init__(model)
+
+    def describe(self) -> str:
+        return "mock mode: no AI model, shows the matching datasheet passages"
+
+    def new(self) -> "MockChat":
+        return MockChat(self.model)
+
+    def ask(
+        self,
+        question: str,
+        on_text: TextCallback = lambda s: None,
+        on_cite: CiteCallback = lambda s: None,
+    ) -> Answer:
+        self._require_datasheets()
+        passages = self.find_passages(question)
+        index = SourceIndex()
+        parts = ["[Mock mode: no AI model. These are the datasheet passages that best "
+                 "match your question.]\n"]
+        query = self.search_query(question)
+        by_page: dict[tuple[str, int], list[str]] = {}
+        for p in passages:  # best first; passages from one page are shown together
+            by_page.setdefault((p.document, p.page), []).append(
+                matching_lines(p, query, idf=self.index.idf)
+            )
+        for (document, page), excerpts in by_page.items():
+            src = index.add(document, page)
+            body = "\n...\n".join(excerpts)
+            parts.append(f"\n[{src.number}] {src.label()}\n{body}\n")
+        text = "".join(parts)
+        on_text(text)
+        self.turns.append((question, text))
+        return Answer(text=text, sources=index.sources, stop_reason="end_turn")
+
+
+class OllamaError(DatasheetError):
+    pass
+
+
+class OllamaChat(LocalChat):
+    backend_name = "Ollama (local model)"
+    #: Earlier question/answer pairs sent along for context.
+    history_turns = 4
+
+    def __init__(
+        self,
+        model: str = DEFAULT_OLLAMA_MODEL,
+        base_url: str | None = None,
+        num_ctx: int = 8192,
+        timeout: float = 600,
+    ) -> None:
+        super().__init__(model)
+        self.base_url = normalize_url(base_url or os.environ.get("OLLAMA_HOST") or DEFAULT_OLLAMA_URL)
+        self.num_ctx = num_ctx
+        self.timeout = timeout
+
+    def describe(self) -> str:
+        return f"{self.backend_name}, model {self.model}, at {self.base_url}"
+
+    def new(self) -> "OllamaChat":
+        return OllamaChat(self.model, self.base_url, self.num_ctx, self.timeout)
+
+    # --- talking to Ollama ------------------------------------------------
+
+    def installed_models(self) -> list[str]:
+        """Names of the models Ollama has downloaded. Raises OllamaError if it's not running."""
+        try:
+            with urllib.request.urlopen(f"{self.base_url}/api/tags", timeout=3) as r:
+                data = json.load(r)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise OllamaError(
+                f"Can't reach Ollama at {self.base_url}. Install it from https://ollama.com "
+                "and make sure it's running, or use --backend mock."
+            ) from e
+        return [m.get("name", "") for m in data.get("models", [])]
+
+    def choose_model(self) -> str | None:
+        """Make sure the model exists; switch to an installed one if it doesn't.
+
+        Returns a note for the user when the model changed, else None.
+        """
+        installed = self.installed_models()
+        if not installed:
+            raise OllamaError(
+                f"Ollama has no models yet. Download one with: ollama pull {DEFAULT_OLLAMA_MODEL}"
+            )
+        wanted = self.model if ":" in self.model else f"{self.model}:latest"
+        if self.model in installed or wanted in installed:
+            return None
+        previous, self.model = self.model, installed[0]
+        return f"Model {previous} isn't downloaded; using {self.model} instead."
+
+    def _chat_stream(self, messages: list[dict]):
+        body = json.dumps({
+            "model": self.model,
+            "messages": messages,
+            "stream": True,
+            "options": {"num_ctx": self.num_ctx, "temperature": 0.2},
+        }).encode()
+        req = urllib.request.Request(
+            f"{self.base_url}/api/chat", data=body, headers={"Content-Type": "application/json"}
+        )
+        try:
+            resp = urllib.request.urlopen(req, timeout=self.timeout)
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")
+            try:
+                detail = json.loads(detail).get("error", detail)
+            except ValueError:
+                pass
+            if e.code == 404:
+                detail += f" (download it with: ollama pull {self.model})"
+            raise OllamaError(f"Ollama error: {detail}") from e
+        except (urllib.error.URLError, OSError) as e:
+            raise OllamaError(
+                f"Can't reach Ollama at {self.base_url}. Is it running? ({e})"
+            ) from e
+        with resp:
+            for line in resp:
+                if not line.strip():
+                    continue
+                chunk = json.loads(line)
+                if chunk.get("error"):
+                    raise OllamaError(f"Ollama error: {chunk['error']}")
+                yield chunk
+
+    # --- asking -----------------------------------------------------------
+
+    def build_messages(self, question: str, passages: list[Passage]) -> list[dict]:
+        messages = [{"role": "system", "content": LOCAL_SYSTEM_PROMPT}]
+        for q, a in self.turns[-self.history_turns:]:
+            messages += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+        excerpts = "\n\n".join(f"[{p.label()}]\n{p.text}" for p in passages)
+        messages.append({
+            "role": "user",
+            "content": f"Datasheet excerpts:\n\n{excerpts}\n\n---\nQuestion: {question}",
+        })
+        return messages
+
+    def ask(
+        self,
+        question: str,
+        on_text: TextCallback = lambda s: None,
+        on_cite: CiteCallback = lambda s: None,
+    ) -> Answer:
+        self._require_datasheets()
+        passages = self.find_passages(question)
+        pieces: list[str] = []
+        done_reason = None
+        for chunk in self._chat_stream(self.build_messages(question, passages)):
+            piece = chunk.get("message", {}).get("content", "")
+            if piece:
+                pieces.append(piece)
+                on_text(piece)
+            if chunk.get("done"):
+                done_reason = chunk.get("done_reason")
+        text = "".join(pieces)
+        self.turns.append((question, text))
+
+        shown = {(p.document, p.page) for p in passages}
+        index = SourceIndex()
+        for doc, start, end in parse_citations(text, [d.title for d in self.datasheets]):
+            # Only list pages the model was actually shown; small models
+            # sometimes make up page numbers.
+            if any((doc, page) in shown for page in range(start, end + 1)):
+                index.add(doc, start, end)
+
+        searched = SourceIndex()
+        for p in passages:
+            searched.add(p.document, p.page)
+        return Answer(
+            text=text,
+            sources=index.sources,
+            stop_reason="max_tokens" if done_reason == "length" else "end_turn",
+            pages_searched=searched.sources,
+        )
+
+
+_CITE = re.compile(
+    r"\[\s*(?:(?P<doc>[^\[\]\n]*?\.pdf)\s*[,;:]?\s*)?(?:p|pp|pg|page|pages)\.?\s*"
+    r"(?P<start>\d+)(?:\s*[-–]\s*(?P<end>\d+))?\s*\]",
+    re.IGNORECASE,
+)
+
+
+def parse_citations(text: str, titles: list[str]) -> list[tuple[str, int, int]]:
+    """Find citations like [ne555.pdf p.4], [ne555.pdf, pp. 4-5] or [p.4]."""
+    by_lower = {t.lower(): t for t in titles}
+    found = []
+    for m in _CITE.finditer(text):
+        doc = m.group("doc")
+        if doc:
+            doc = by_lower.get(doc.strip().lower())
+        elif len(titles) == 1:
+            doc = titles[0]
+        if not doc:
+            continue
+        start = int(m.group("start"))
+        end = int(m.group("end") or start)
+        found.append((doc, start, max(start, end)))
+    return found
+
+
+def normalize_url(url: str) -> str:
+    url = url.strip().rstrip("/")
+    if not url.startswith(("http://", "https://")):
+        url = f"http://{url}"
+    if url.split("//", 1)[1].startswith("0.0.0.0"):
+        # OLLAMA_HOST=0.0.0.0 means "listen everywhere"; connect to localhost.
+        url = url.replace("0.0.0.0", "localhost", 1)
+    return url

@@ -1,14 +1,13 @@
-"""Loading datasheet PDFs and turning them into Claude document blocks."""
+"""Loading datasheet PDFs: raw bytes for Claude, page text for the local backends."""
 
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
+import io
+import logging
+from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
-
-# The Messages API caps a request at 32 MB. Base64 grows a file by 4/3, and the
-# conversation text needs room too, so keep the raw PDFs well under that.
-MAX_TOTAL_PDF_BYTES = 22 * 1024 * 1024
 
 PDF_MAGIC = b"%PDF-"
 
@@ -20,21 +19,41 @@ class DatasheetError(Exception):
 @dataclass(frozen=True)
 class Datasheet:
     path: Path
-    size: int
-    data_b64: str
+    data: bytes = field(repr=False)
 
     @property
     def title(self) -> str:
         return self.path.name
 
+    @property
+    def size(self) -> int:
+        return len(self.data)
+
+    @cached_property
+    def pages(self) -> list[str]:
+        """The text of each page (index 0 is page 1). Empty for scanned pages."""
+        from pypdf import PdfReader
+
+        # pypdf logs a warning for every odd object in real-world PDFs; keep the chat clean.
+        logging.getLogger("pypdf").setLevel(logging.ERROR)
+        try:
+            reader = PdfReader(io.BytesIO(self.data))
+            return [(page.extract_text() or "").strip() for page in reader.pages]
+        except Exception as e:  # pypdf raises many types for damaged files
+            raise DatasheetError(f"Couldn't read the text in {self.title}: {e}") from e
+
+    @property
+    def has_text(self) -> bool:
+        return any(self.pages)
+
     def to_document_block(self) -> dict:
-        """A PDF document block with citations on, so answers cite page numbers."""
+        """A PDF document block for Claude, with citations on, so answers cite pages."""
         return {
             "type": "document",
             "source": {
                 "type": "base64",
                 "media_type": "application/pdf",
-                "data": self.data_b64,
+                "data": base64.b64encode(self.data).decode("ascii"),
             },
             "title": self.title,
             "citations": {"enabled": True},
@@ -50,12 +69,7 @@ def load_datasheet(path: str | Path) -> Datasheet:
     raw = p.read_bytes()
     if not raw.startswith(PDF_MAGIC):
         raise DatasheetError(f"{p.name} does not look like a PDF file")
-    if len(raw) > MAX_TOTAL_PDF_BYTES:
-        raise DatasheetError(
-            f"{p.name} is {len(raw) / 1e6:.1f} MB; the limit is "
-            f"{MAX_TOTAL_PDF_BYTES / 1e6:.0f} MB. Try splitting out the chapters you need."
-        )
-    return Datasheet(path=p.resolve(), size=len(raw), data_b64=base64.b64encode(raw).decode("ascii"))
+    return Datasheet(path=p.resolve(), data=raw)
 
 
 def expand_paths(args: list[str]) -> list[Path]:

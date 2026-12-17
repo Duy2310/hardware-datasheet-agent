@@ -5,13 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "datasheet-agent"
 version = "0.1.0"
-description = "Command-line chat that answers hardware troubleshooting questions from component datasheet PDFs, using Claude."
+description = "Command-line chat that answers hardware troubleshooting questions from component datasheet PDFs, with a free local model (Ollama), a mock mode, or Claude."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["anthropic>=2.21"]
+dependencies = ["pypdf>=5"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+claude = ["anthropic>=2.21"]
+dev = ["pytest>=8", "anthropic>=2.21"]
 
 [project.scripts]
 datasheet-agent = "datasheet_agent.cli:main"

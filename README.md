@@ -1,37 +1,69 @@
 # Hardware & Datasheet Troubleshooting Agent
 
 A command-line chat for debugging electronics. Load component datasheets (PDF) and
-ask questions like *"What's the max input voltage of the LM7805?"* or *"My NE555
-output is stuck high, what should I check?"*. Answers come from Claude (Opus 5.5),
-which reads the PDFs directly, including tables and diagrams. Each answer cites the
-datasheet pages it used.
+ask questions like *"What's the max input voltage?"* or *"My 3.3 V rail drops under
+load, why?"*. Answers cite the datasheet pages they came from.
 
-```
-you› What's the dropout voltage, and does it change with load current?
+**Free to run.** It works with a free AI model on your own PC (through
+[Ollama](https://ollama.com)), or with no AI model at all in mock mode. A paid Claude
+API backend is optional.
 
-The LM7805 needs about 2 V of headroom: dropout is typically 2.0 V at 1 A [1].
-It drops at lighter loads ... [2]
+| Backend | Cost | What you get |
+| --- | --- | --- |
+| `mock` | free, nothing to install | No AI. Searches the datasheets and shows the passages that match your question, with page numbers. |
+| `ollama` | free, runs on your PC | A local open model reads the matching passages and answers in plain language, citing pages. |
+| `claude` | paid API account | Claude reads the whole PDF, including tables and diagrams. Most accurate. |
 
-Sources:
-  [1] lm7805.pdf, p. 6
-  [2] lm7805.pdf, pp. 12-13
-```
+The default, `auto`, uses Ollama when it's running and has a model downloaded, and
+mock mode otherwise. It never picks the paid backend on its own.
 
 ## Setup
 
-Requires Python 3.10 or newer.
+Requires Python 3.10 or newer and git.
 
 ```bash
-git clone <this repo> && cd hardware-datasheet-agent
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+git clone https://github.com/Duy2310/hardware-datasheet-agent.git
+cd hardware-datasheet-agent
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+source .venv/bin/activate       # Mac / Linux
 pip install -e .
 ```
 
-Sign in to the Claude API (a [Claude Console](https://platform.claude.com) account,
-separate from a claude.ai subscription):
+Try it right away with the built-in demo datasheet (a made-up regulator) in mock mode:
 
 ```bash
-ant auth login        # or: export ANTHROPIC_API_KEY=sk-ant-...
+datasheet-agent --demo
+```
+
+### Free local model (Ollama)
+
+1. Install Ollama from https://ollama.com (Windows, Mac or Linux). On Windows and Mac
+   it runs in the background after installing.
+2. Download a model once:
+
+   ```bash
+   ollama pull llama3.1:8b      # about 5 GB; needs 8 GB of RAM or more
+   ollama pull llama3.2:3b      # about 2 GB; for PCs with less memory (less accurate)
+   ```
+
+3. Run the agent. It finds Ollama by itself:
+
+   ```bash
+   datasheet-agent --demo
+   datasheet-agent --model llama3.2:3b     # use a different model
+   ```
+
+Any chat model from https://ollama.com/library works. If the model you name isn't
+downloaded, the agent uses one you have and tells you. Answers take from a few
+seconds to a minute, depending on your PC; a graphics card helps a lot.
+
+### Claude (optional, paid)
+
+```bash
+pip install -e ".[claude]"
+ant auth login        # or set ANTHROPIC_API_KEY
+datasheet-agent --backend claude
 ```
 
 ## Use
@@ -43,7 +75,7 @@ name them on the command line:
 datasheet-agent                                   # loads ./datasheets/*.pdf
 datasheet-agent ~/Downloads/ne555.pdf lm7805.pdf
 datasheet-agent ne555.pdf -q "What is pin 5 for?" # one question, then exit
-datasheet-agent --effort medium                   # faster and cheaper answers
+datasheet-agent --backend mock                    # force mock mode
 ```
 
 In the chat:
@@ -55,28 +87,41 @@ In the chat:
 | `/new` | start over |
 | `/help`, `/quit` | |
 
-Press Ctrl-C to stop an answer while it's still printing.
+Press Ctrl-C to stop an answer while it's still printing. You can also set
+`DATASHEET_AGENT_BACKEND` and `DATASHEET_AGENT_MODEL` instead of passing the options
+every time, and `OLLAMA_HOST` if Ollama runs on another machine.
 
 ## How it works
 
-- Each PDF is sent once, as a `document` block with **citations** turned on, so
-  answers point to page numbers. Later turns send only the new question; the PDFs
-  stay in the conversation history.
-- **Prompt caching** is on, so follow-up questions about the same datasheets cost
-  about a tenth of the first one for the PDF part.
-- Answers stream as they're written, with adaptive thinking at `high` effort by
-  default (`--effort low|medium|high|xhigh|max`).
-- **Refusal fallback** is on (`fallbacks: "default"`). If a safety classifier
-  declines a question, for example one about a part's power stage misread as
-  something harmful, the API retries it on a fallback model, and the CLI says
-  which model answered.
-- A request can carry about 32 MB, so the loaded PDFs are capped at 22 MB in
-  total (base64 makes them larger on the wire) and 600 pages. For bigger manuals,
-  split out the chapters you need.
+**Mock and Ollama** read the text out of each PDF with [pypdf](https://pypi.org/project/pypdf/)
+and split it into passages of a few hundred characters, each tagged with its page.
+For every question, a keyword search (BM25) picks the best passages. Mock mode shows
+them; Ollama gets them as context with the instruction to cite pages like
+`[ne555.pdf p.4]`. Page numbers the model makes up (pages it was never shown) are
+dropped from the sources list, and the CLI lists the pages the model was given so you
+can check them.
 
-The code is in `src/datasheet_agent/`: `library.py` loads the PDFs, `session.py`
-handles the conversation and API calls, `prompts.py` holds the system prompt, and
-`cli.py` is the command-line interface.
+Limits of the free backends:
+- Scanned PDFs (images without a text layer) can't be read.
+- Tables come out of PDFs as jumbled text, and diagrams are lost. Check important
+  values against the datasheet page cited.
+- Small local models make more mistakes than Claude. Treat answers as pointers to the
+  right page, not as final numbers.
+
+**Claude** gets the PDFs themselves as `document` blocks with citations, prompt
+caching and refusal fallback on. See `src/datasheet_agent/claude_backend.py`.
+
+### Code
+
+| File | Purpose |
+| --- | --- |
+| `src/datasheet_agent/cli.py` | the command-line chat and backend choice |
+| `src/datasheet_agent/library.py` | loading PDFs and extracting page text |
+| `src/datasheet_agent/search.py` | splitting pages into passages and keyword search |
+| `src/datasheet_agent/local.py` | the mock and Ollama backends |
+| `src/datasheet_agent/claude_backend.py` | the optional Claude backend |
+| `src/datasheet_agent/prompts.py` | system prompts |
+| `src/datasheet_agent/demo.py` | the built-in demo datasheet |
 
 ## Tests
 
@@ -85,11 +130,5 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The tests use a fake client, so they need no API key and cost nothing.
-
-## Costs
-
-Each question is billed by the Claude API: about $4 per million input tokens and
-$20 per million output tokens on Opus 5.5. A datasheet page is roughly 1,500 to
-3,000 tokens, so the first question about a 30-page datasheet costs around $0.20
-to $0.40. Follow-up questions are much cheaper while the cache is warm (5 minutes).
+The tests need no model, API key or network: Ollama is replaced by a small fake
+server that speaks its HTTP API, and Claude by a fake client.

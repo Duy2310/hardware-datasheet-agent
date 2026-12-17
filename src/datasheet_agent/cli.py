@@ -7,10 +7,8 @@ import os
 import sys
 from pathlib import Path
 
-import anthropic
-
+from .base import BaseChat, Source
 from .library import DatasheetError, expand_paths, load_datasheet
-from .session import DEFAULT_EFFORT, DEFAULT_MODEL, EFFORT_LEVELS, DatasheetChat, Source
 
 HELP = """\
 Commands:
@@ -21,6 +19,7 @@ Commands:
   /quit                      exit (or Ctrl-D)
 Anything else is a question about the loaded datasheets."""
 
+BACKENDS = ("auto", "mock", "ollama", "claude")
 DEFAULT_DIR = Path("datasheets")
 
 NOT_SIGNED_IN = "Not signed in to the Claude API. Run `ant auth login` or set ANTHROPIC_API_KEY."
@@ -44,11 +43,77 @@ def red(text: str) -> str:
     return _style(text, "31")
 
 
+def yellow(text: str) -> str:
+    return _style(text, "33")
+
+
 def size(n: int) -> str:
     return f"{n / 1e6:.1f} MB" if n >= 100_000 else f"{max(1, round(n / 1000))} KB"
 
 
-def load_into(chat: DatasheetChat, args: list[str]) -> None:
+# --- choosing a backend ------------------------------------------------------
+
+
+def make_chat(backend: str, model: str | None, effort: str | None, ollama_url: str | None) -> BaseChat:
+    """Build the chat for --backend. Raises DatasheetError with advice if it can't."""
+    from .local import MockChat, OllamaChat, OllamaError
+
+    if backend == "mock":
+        return MockChat()
+
+    if backend in ("ollama", "auto"):
+        chat = OllamaChat(**({"model": model} if model else {}), base_url=ollama_url)
+        try:
+            note = chat.choose_model()
+        except OllamaError as e:
+            if backend == "ollama":
+                raise
+            print(yellow(f"{e}\nStarting in mock mode (no AI model) for now.\n"))
+            return MockChat()
+        if note:
+            print(yellow(note))
+        return chat
+
+    if backend == "claude":
+        import importlib.util
+
+        if importlib.util.find_spec("anthropic") is None:
+            raise DatasheetError(
+                'The Claude backend needs the anthropic package: pip install -e ".[claude]"'
+            )
+        from .claude_backend import DEFAULT_EFFORT, ClaudeChat
+
+        kwargs = {"model": model} if model else {}
+        return ClaudeChat(effort=effort or DEFAULT_EFFORT, **kwargs)
+
+    raise DatasheetError(f"Unknown backend {backend!r}; choose from {', '.join(BACKENDS)}")
+
+
+def claude_error_message(e: Exception) -> str | None:
+    """A friendly message for a Claude API error, or None if it isn't one."""
+    try:
+        import anthropic
+    except ImportError:
+        return None
+    if isinstance(e, anthropic.AuthenticationError):
+        return NOT_SIGNED_IN
+    if isinstance(e, TypeError) and "authentication" in str(e):
+        return NOT_SIGNED_IN  # the SDK found no credentials at all
+    if isinstance(e, anthropic.BadRequestError):
+        return f"The API rejected the request: {e.message}"
+    if isinstance(e, anthropic.RateLimitError):
+        return "Rate limited, even after retries. Wait a bit and ask again."
+    if isinstance(e, anthropic.APIStatusError):
+        return f"API error {e.status_code}: {e.message}"
+    if isinstance(e, anthropic.APIConnectionError):
+        return "Couldn't reach the Claude API. Check your network connection."
+    return None
+
+
+# --- commands ----------------------------------------------------------------
+
+
+def load_into(chat: BaseChat, args: list[str]) -> None:
     paths = expand_paths(args)
     if not paths:
         print(red("No PDFs found."))
@@ -63,7 +128,7 @@ def load_into(chat: DatasheetChat, args: list[str]) -> None:
         print(f"  ✓ {sheet.title} {dim(f'({size(sheet.size)})')}")
 
 
-def list_datasheets(chat: DatasheetChat) -> None:
+def list_datasheets(chat: BaseChat) -> None:
     if not chat.datasheets:
         print(dim("No datasheets loaded. Use /load <file.pdf>."))
         return
@@ -72,7 +137,7 @@ def list_datasheets(chat: DatasheetChat) -> None:
     print(dim(f"  total {size(chat.total_pdf_bytes)}"))
 
 
-def ask(chat: DatasheetChat, question: str) -> None:
+def ask(chat: BaseChat, question: str) -> None:
     def on_cite(sources: list[Source]) -> None:
         print(dim("".join(f"[{s.number}]" for s in sources)), end="", flush=True)
 
@@ -85,41 +150,31 @@ def ask(chat: DatasheetChat, question: str) -> None:
     except DatasheetError as e:
         print(red(str(e)))
         return
-    except anthropic.AuthenticationError:
-        print(red(NOT_SIGNED_IN))
-        return
-    except TypeError as e:
-        # The SDK raises TypeError when it finds no credentials at all.
-        if "authentication" not in str(e):
+    except Exception as e:
+        message = claude_error_message(e)
+        if message is None:
             raise
-        print(red(NOT_SIGNED_IN))
-        return
-    except anthropic.BadRequestError as e:
-        print(red(f"The API rejected the request: {e.message}"))
-        return
-    except anthropic.RateLimitError:
-        print(red("Rate limited, even after retries. Wait a bit and ask again."))
-        return
-    except anthropic.APIStatusError as e:
-        print(red(f"API error {e.status_code}: {e.message}"))
-        return
-    except anthropic.APIConnectionError:
-        print(red("Couldn't reach the Claude API. Check your network connection."))
+        print(red(message))
         return
 
     print()
     if answer.stop_reason == "refusal":
         cat = f" ({answer.refusal_category})" if answer.refusal_category else ""
-        print(red(f"[Claude declined to answer this{cat}. Try rephrasing the question.]"))
+        print(red(f"[The model declined to answer this{cat}. Try rephrasing the question.]"))
     elif answer.stop_reason == "max_tokens":
         print(red("[The answer was cut off at the length limit.]"))
-    if answer.sources:
+    if answer.sources and not answer.text.startswith("[Mock mode"):
         print(dim("\nSources:"))
         for s in answer.sources:
             print(dim(f"  [{s.number}] {s.label()}"))
+    if answer.pages_searched:
+        print(dim("Pages given to the model: " + "; ".join(s.label() for s in answer.pages_searched)))
     if answer.served_by:
         print(dim(f"(answered by {answer.served_by})"))
     print()
+
+
+# --- main --------------------------------------------------------------------
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -130,21 +185,51 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "pdfs",
         nargs="*",
-        help=f"datasheet PDFs, folders or globs to load (default: ./{DEFAULT_DIR}/ if it exists)",
+        help=f"datasheet PDFs, folders or globs to load (default: ./{DEFAULT_DIR}/ if it has PDFs)",
     )
-    parser.add_argument("--model", default=os.environ.get("DATASHEET_AGENT_MODEL", DEFAULT_MODEL))
+    parser.add_argument(
+        "-b",
+        "--backend",
+        choices=BACKENDS,
+        default=os.environ.get("DATASHEET_AGENT_BACKEND", "auto"),
+        help="auto (default): Ollama if it's running, else mock. "
+        "mock: no AI, shows matching passages. ollama: free local model. "
+        "claude: Claude API (paid).",
+    )
+    parser.add_argument(
+        "-m",
+        "--model",
+        default=os.environ.get("DATASHEET_AGENT_MODEL"),
+        help="model name (Ollama default: llama3.1:8b; Claude default: claude-opus-5-5)",
+    )
+    parser.add_argument(
+        "--ollama-url",
+        help="where Ollama runs (default: $OLLAMA_HOST or http://localhost:11434)",
+    )
     parser.add_argument(
         "--effort",
-        choices=EFFORT_LEVELS,
-        default=DEFAULT_EFFORT,
-        help="how hard Claude thinks before answering (default: %(default)s)",
+        choices=("low", "medium", "high", "xhigh", "max"),
+        help="Claude backend only: how hard Claude thinks (default: high)",
+    )
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="load a built-in demo datasheet for a made-up regulator, to try the tool",
     )
     parser.add_argument("-q", "--question", help="ask one question, print the answer and exit")
     args = parser.parse_args(argv)
 
-    chat = DatasheetChat(anthropic.Anthropic(), model=args.model, effort=args.effort)
+    try:
+        chat = make_chat(args.backend, args.model, args.effort, args.ollama_url)
+    except DatasheetError as e:
+        print(red(str(e)))
+        return 1
 
-    to_load = args.pdfs
+    to_load = list(args.pdfs)
+    if args.demo:
+        from .demo import demo_datasheet_path
+
+        to_load.append(str(demo_datasheet_path()))
     if not to_load and DEFAULT_DIR.is_dir() and expand_paths([str(DEFAULT_DIR)]):
         to_load = [str(DEFAULT_DIR)]
     if to_load:
@@ -161,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         pass
 
     print(bold("\nHardware & Datasheet Troubleshooting Agent"))
-    print(dim(f"model {chat.model}, effort {chat.effort}. Type /help for commands.\n"))
+    print(dim(f"{chat.describe()}. Type /help for commands.\n"))
 
     while True:
         try:
@@ -184,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         elif cmd == "/list":
             list_datasheets(chat)
         elif cmd == "/new":
-            chat = DatasheetChat(chat.client, model=chat.model, effort=chat.effort)
+            chat = chat.new()
             print(dim("New chat started. Load datasheets with /load."))
         elif cmd.startswith("/"):
             print(red(f"Unknown command {cmd}. Type /help."))
