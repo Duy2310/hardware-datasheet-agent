@@ -99,7 +99,7 @@ def write_pdf(pages: list[str], path: Path) -> Path:
         lines = ["BT /F1 9 Tf 11 TL 50 760 Td"]
         lines += [f"({esc(line)}) Tj T*" for line in text.splitlines()]
         lines.append("ET")
-        stream = "\n".join(lines).encode("latin-1", errors="replace")
+        stream = "\n".join(lines).encode("cp1252", errors="replace")  # WinAnsiEncoding
         objects.append(
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
             f"/Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * i} 0 R >>".encode()

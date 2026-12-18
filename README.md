@@ -101,6 +101,21 @@ them; Ollama gets them as context with the instruction to cite pages like
 dropped from the sources list, and the CLI lists the pages the model was given so you
 can check them.
 
+**Checked facts.** Small local models misread tables: in a flattened pin table
+they may take a number from the wrong package column or from the list of
+no-connect pins, and still cite the right page (llama3.2 once said the NE555's RESET
+is pin 18; it is pin 4). So code does the parts code is good at
+(`src/datasheet_agent/verify.py`):
+
+- It reads pin-function tables from the page text and gives the model the pin
+  numbers as **checked pin facts**, per package. Mock mode shows them too.
+- The model must answer in three parts: **Datasheet facts** (each with a page
+  label), **Reasoning** (its own inferences, marked as such) and **Not verified**.
+- After each answer, code checks every pin number against the pin table, every
+  value with a unit (`16 V`, `200 mA`) against the pages its sentence cites, and
+  every quote against the datasheet text. The CLI shows ✓ when all match and a
+  ⚠ line for each one that doesn't.
+
 Limits of the free backends:
 - Scanned PDFs (images without a text layer) can't be read.
 - Tables come out of PDFs as jumbled text, and diagrams are lost. Check important
@@ -118,6 +133,7 @@ caching and refusal fallback on. See `src/datasheet_agent/claude_backend.py`.
 | `src/datasheet_agent/cli.py` | the command-line chat and backend choice |
 | `src/datasheet_agent/library.py` | loading PDFs and extracting page text |
 | `src/datasheet_agent/search.py` | splitting pages into passages and keyword search |
+| `src/datasheet_agent/verify.py` | reading pin tables and checking answers against the datasheet |
 | `src/datasheet_agent/local.py` | the mock and Ollama backends |
 | `src/datasheet_agent/claude_backend.py` | the optional Claude backend |
 | `src/datasheet_agent/prompts.py` | system prompts |

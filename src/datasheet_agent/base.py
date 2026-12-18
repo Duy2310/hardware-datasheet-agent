@@ -30,6 +30,10 @@ class Answer:
     served_by: str | None = None
     # Local backends: the pages the model was shown, so the user can check them.
     pages_searched: list[Source] = field(default_factory=list)
+    # Local backends: how many pin numbers, values and quotes in the answer were
+    # checked against the datasheet, and what didn't match (see verify.py).
+    checks: int = 0
+    warnings: list[str] = field(default_factory=list)
 
 
 class SourceIndex:

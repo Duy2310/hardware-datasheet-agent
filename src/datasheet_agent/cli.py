@@ -169,6 +169,14 @@ def ask(chat: BaseChat, question: str) -> None:
             print(dim(f"  [{s.number}] {s.label()}"))
     if answer.pages_searched:
         print(dim("Pages given to the model: " + "; ".join(s.label() for s in answer.pages_searched)))
+    if answer.warnings:
+        print(yellow("\nVerification: these parts of the answer don't match the datasheet:"))
+        for w in answer.warnings:
+            print(yellow(f"  ⚠ {w}"))
+    elif answer.checks:
+        n = answer.checks
+        print(dim(f"Verification: ✓ {n} fact{'s' if n != 1 else ''} checked against the "
+                  "datasheet (pin numbers, values, quotes)."))
     if answer.served_by:
         print(dim(f"(answered by {answer.served_by})"))
     print()
