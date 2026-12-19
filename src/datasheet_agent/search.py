@@ -68,13 +68,41 @@ def split_page(text: str, limit: int = CHUNK_CHARS) -> list[str]:
     return chunks
 
 
+# A numbered section heading: "5 Specifications", "5.3 Recommended Operating Conditions".
+# No other digits allowed, so page footers like "4 Submit ... © 2026" don't count.
+HEADING = re.compile(r"^\d{1,2}(?:\.\d{1,2}){0,3}\.?\s+[A-Z][A-Za-z][^\d]{0,60}$")
+
+
+def split_sections(text: str, heading: str | None = None) -> list[tuple[str | None, str]]:
+    """Split a page at section headings: [(heading, text), ...].
+
+    `heading` is the section the page starts in (carried over from the page before).
+    """
+    sections: list[tuple[str | None, list[str]]] = [(heading, [])]
+    for line in text.splitlines():
+        if HEADING.match(line.strip()):
+            sections.append((line.strip(), [line]))
+        else:
+            sections[-1][1].append(line)
+    return [(h, "\n".join(lines)) for h, lines in sections if "".join(lines).strip()]
+
+
 def passages_of(sheets: list[Datasheet]) -> list[Passage]:
-    return [
-        Passage(sheet.title, number, chunk)
-        for sheet in sheets
-        for number, text in enumerate(sheet.pages, start=1)
-        for chunk in split_page(text)
-    ]
+    """Passages of every page. A passage that starts in the middle of a section
+    begins with that section's heading in brackets, so the model (and the search)
+    know which table it comes from."""
+    passages = []
+    for sheet in sheets:
+        heading = None
+        for number, text in enumerate(sheet.pages, start=1):
+            for heading, section in split_sections(text, heading):
+                for chunk in split_page(section):
+                    if chunk == heading:
+                        continue  # a heading with nothing under it on this page
+                    if heading and not chunk.startswith(heading):
+                        chunk = f"({heading})\n{chunk}"
+                    passages.append(Passage(sheet.title, number, chunk))
+    return passages
 
 
 class PassageIndex:

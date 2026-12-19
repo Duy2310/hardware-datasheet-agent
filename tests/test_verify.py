@@ -1,9 +1,12 @@
 """NE555 pin numbers and voltage limits, checked by code.
 
-tests/data/ne555_page3.txt is the text pypdf extracts from page 3 (Pin
-Configuration and Functions) of TI's NE555 datasheet, SLFS022K. In it the pin
-table for the 8-pin and the 20-pin FK packages is flattened, which once made a
-local model answer that RESET is pin 3, and later pin 18. RESET is pin 4.
+tests/data/ne555_page3.txt and ne555_page4.txt are the text pypdf extracts from
+pages 3 (Pin Configuration and Functions) and 4 (Specifications) of TI's NE555
+datasheet, SLFS022K. In page 3 the pin table for the 8-pin and the 20-pin FK
+packages is flattened, which once made a local model answer that RESET is pin 3,
+and later pin 18; RESET is pin 4. In page 4 the recommended supply range is split
+over three lines ('NA555, NE555, SA555 4.5 16' / 'V'), which the model couldn't
+read.
 """
 
 from __future__ import annotations
@@ -16,9 +19,19 @@ from fake_ollama import FakeOllama
 from datasheet_agent.demo import write_pdf
 from datasheet_agent.library import load_datasheet
 from datasheet_agent.local import MockChat, OllamaChat
-from datasheet_agent.verify import check_answer, find_pin_tables, parse_pin_table, pin_facts
+from datasheet_agent.search import passages_of
+from datasheet_agent.verify import (
+    check_answer,
+    find_pin_tables,
+    parse_pin_table,
+    parse_ratings,
+    pin_facts,
+    rating_facts,
+)
 
-PAGE3 = (Path(__file__).parent / "data" / "ne555_page3.txt").read_text(encoding="utf-8")
+DATA = Path(__file__).parent / "data"
+PAGE3 = (DATA / "ne555_page3.txt").read_text(encoding="utf-8")
+PAGE4 = (DATA / "ne555_page4.txt").read_text(encoding="utf-8")
 
 # 8-pin packages (D, P, PS, PW, JG), then the 20-pin FK package.
 NE555_PINS = {
@@ -35,11 +48,12 @@ NE555_PINS = {
 
 @pytest.fixture
 def ne555(tmp_path):
-    """A 3-page PDF whose page 3 is the real extracted NE555 pin page."""
+    """A 4-page PDF whose pages 3 and 4 are the real extracted NE555 pages."""
     pages = [
         "NE555 Precision Timers\nFeatures\nOutput can sink or source 200 mA",
         "Revision history",
         PAGE3,
+        PAGE4,
     ]
     return load_datasheet(write_pdf(pages, tmp_path / "ne555.pdf"))
 
@@ -160,7 +174,7 @@ def test_mock_mode_shows_checked_pin_facts(ne555):
     chat = MockChat()
     chat.add_datasheet(ne555)
     answer = chat.ask("Which pin is RESET?")
-    assert "Checked pin facts" in answer.text
+    assert "Checked facts" in answer.text
     assert "RESET: pin 4" in answer.text
 
 
@@ -180,7 +194,7 @@ def test_ollama_gets_checked_pin_facts_and_wrong_answers_are_flagged(ollama, ne5
     request = ollama.requests[0]
     assert request["options"]["temperature"] == 0
     prompt = request["messages"][-1]["content"]
-    assert prompt.startswith("CHECKED PIN FACTS:")
+    assert prompt.startswith("CHECKED FACTS:")
     assert "RESET: pin 4" in prompt
     assert "Datasheet facts:" in request["messages"][0]["content"]  # the answer format
 
@@ -199,3 +213,110 @@ def test_ollama_correct_answer_passes(ollama, ne555):
     assert answer.warnings == []
     assert answer.checks == 3
     assert [s.label() for s in answer.sources] == ["ne555.pdf, p. 3"]
+
+
+# --- voltage limits: the ratings tables -----------------------------------------
+
+
+def ratings_by(kind: str):
+    return {(r.parameter, r.variant): (r.values, r.unit)
+            for r in parse_ratings(PAGE4, "ne555.pdf", 4) if r.kind.startswith(kind)}
+
+
+def test_reads_absolute_maximum_ratings():
+    absmax = ratings_by("Absolute")
+    assert absmax[("VCC Supply voltage", None)] == ({"MAX": "18"}, "V")
+    assert absmax[("IO Output current", None)] == ({"MAX": "±225"}, "mA")
+    assert absmax[("Tstg Storage temperature", None)] == ({"MIN": "-65", "MAX": "150"}, "°C")
+
+
+def test_reads_recommended_supply_range_split_over_lines():
+    rec = ratings_by("Recommended")
+    assert rec[("VCC Supply voltage", "NA555, NE555, SA555")] == ({"MIN": "4.5", "MAX": "16"}, "V")
+    assert rec[("VCC Supply voltage", "SE555")] == ({"MIN": "4.5", "MAX": "18"}, "V")
+    assert rec[("IO Output current", None)] == ({"MAX": "±200"}, "mA")
+    assert rec[("TA Operating free-air temperature", "NE555")] == ({"MIN": "0", "MAX": "70"}, "°C")
+
+
+def test_page_footer_is_not_a_rating():
+    assert len(parse_ratings(PAGE4)) == 14
+    assert not any("2026" in r.describe() for r in parse_ratings(PAGE4))
+
+
+def test_rating_facts_give_both_limits_for_maximum_questions():
+    ratings = parse_ratings(PAGE4, "ne555.pdf", 4)
+    facts = rating_facts("What is the maximum supply voltage?", ratings).splitlines()
+    assert facts == [
+        "Absolute maximum rating: VCC Supply voltage: max 18 V [ne555.pdf p.4]",
+        "Recommended operating condition: VCC Supply voltage, NA555, NE555, SA555: min 4.5 V, max 16 V [ne555.pdf p.4]",
+        "Recommended operating condition: VCC Supply voltage, SE555: min 4.5 V, max 18 V [ne555.pdf p.4]",
+    ]
+    current = rating_facts("What's the maximum output current?", ratings)
+    assert "±225 mA" in current and "±200 mA" in current and "Supply" not in current
+    assert rating_facts("Which pin is RESET?", ratings) == ""
+
+
+def test_values_from_a_table_range_are_found(ne555, tables):
+    result = check_answer(
+        "Recommended supply: 4.5 V to 16 V [ne555.pdf p.4]. Absolute maximum: 18 V [ne555.pdf p.4].",
+        [ne555], tables,
+    )
+    assert result.warnings == [] and result.checks == 3
+    assert check_answer("Up to 20 V [ne555.pdf p.4].", [ne555], tables).warnings == [
+        "20 V is not on p.4, which the answer cites for it."
+    ]
+
+
+def test_passages_keep_their_table_heading(ne555):
+    page4 = [p.text for p in passages_of([ne555]) if p.page == 4]
+    assert any(t.startswith("5.3 Recommended Operating Conditions") for t in page4)
+    assert any(t.startswith("(5.1 Absolute Maximum Ratings)\n") for t in page4)
+
+
+# --- the answer format ----------------------------------------------------------
+
+
+def test_reasoning_and_uncited_lines_under_facts_are_flagged(ne555, tables):
+    answer = """Datasheet facts:
+RESET is pin 4 [ne555.pdf p.3]
+Likely: If you leave pin 4 (RESET) floating, it will not cause a significant issue.
+The reset input overrides all other inputs.
+Reasoning:
+- Likely noise resets the timer.
+Not verified:
+- Nothing"""
+    warnings = check_answer(answer, [ne555], tables).warnings
+    assert warnings == [
+        'Reasoning was listed as a datasheet fact: "Likely: If you leave pin 4 (RESET) floating, it will not cause a si..."',
+        'Listed as a datasheet fact but no page is cited: "The reset input overrides all other inputs."',
+    ]
+
+
+def test_well_formed_answer_has_no_format_warnings(ne555, tables):
+    answer = """Datasheet facts:
+- Absolute maximum supply voltage is 18 V [ne555.pdf p.4]
+- Recommended NE555 supply is 4.5 V to 16 V [ne555.pdf p.4]
+Reasoning:
+- Likely a 12 V supply is a safe choice.
+Not verified:
+- Nothing"""
+    assert check_answer(answer, [ne555], tables).warnings == []
+
+
+def test_ollama_gets_checked_ratings(ollama, ne555):
+    chat = OllamaChat(base_url=ollama.url)
+    chat.add_datasheet(ne555)
+    ollama.reply = "Datasheet facts:\n- Recommended NE555 supply is 4.5 V to 16 V [ne555.pdf p.4]"
+    answer = chat.ask("What is the maximum supply voltage?")
+    prompt = ollama.requests[0]["messages"][-1]["content"]
+    assert prompt.startswith("CHECKED FACTS:\nAbsolute maximum rating: VCC Supply voltage: max 18 V [ne555.pdf p.4]")
+    assert "min 4.5 V, max 16 V [ne555.pdf p.4]" in prompt
+    assert answer.warnings == []
+    assert [s.label() for s in answer.sources] == ["ne555.pdf, p. 4"]
+
+
+def test_mock_mode_shows_checked_ratings(ne555):
+    chat = MockChat()
+    chat.add_datasheet(ne555)
+    text = chat.ask("What is the maximum supply voltage?").text
+    assert "Checked facts" in text and "max 18 V" in text and "max 16 V" in text

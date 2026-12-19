@@ -19,6 +19,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from .library import Datasheet
+from .search import tokenize
 
 # --- pin tables --------------------------------------------------------------
 
@@ -179,6 +180,124 @@ def _name_pattern(name: str) -> re.Pattern:
     return re.compile(rf"(?<![\w/]){re.escape(name)}(?![\w/])", flags)
 
 
+# --- ratings tables (Absolute Maximum Ratings, Recommended Operating Conditions) --
+
+_RATING_SECTION = re.compile(
+    r"^(?:\d+(?:\.\d+)*\s+)?(absolute maximum ratings|recommended operating conditions)\b", re.I
+)
+_SECTION_END = re.compile(r"^\d+(?:\.\d+)+\s+[A-Z]|^\(\d+\)\s")
+_UNIT_TOKENS = {"V", "mV", "µV", "μV", "A", "mA", "µA", "μA", "nA", "°C", "W", "mW",
+                "Hz", "kHz", "MHz", "Ω", "kΩ", "MΩ", "ns", "µs", "μs", "ms", "s", "pF", "nF", "µF", "μF"}
+_NUMBER = re.compile(r"^[±+\-–−]?\d+(?:\.\d+)?$")
+_SYMBOL = re.compile(r"^(V|I|T|P|R|C|f|t)[A-Za-z0-9()]{0,7}$")
+_PART = re.compile(r"^[A-Z]{1,4}\d{2,5}[A-Z0-9-]*,?$")
+_CUES = re.compile(
+    r"\b(max(imum)?|min(imum)?|limits?|range|ratings?|recommended|absolute|operating|"
+    r"highest|lowest|allowed|safe|how (high|low|much)|can i)\b", re.I)
+
+
+@dataclass(frozen=True)
+class Rating:
+    kind: str  # "Absolute maximum rating" or "Recommended operating condition"
+    parameter: str  # e.g. "VCC Supply voltage"
+    variant: str | None  # e.g. "NA555, NE555, SA555", or None for all parts
+    values: dict[str, str]  # column ("MIN", "MAX", ...) -> value
+    unit: str
+    document: str
+    page: int
+
+    def describe(self) -> str:
+        name = f"{self.parameter}, {self.variant}" if self.variant else self.parameter
+        values = ", ".join(f"{col.lower()} {val} {self.unit}".rstrip() for col, val in self.values.items())
+        return f"{self.kind}: {name}: {values} [{self.document} p.{self.page}]"
+
+
+def _clean(label: str) -> str:
+    return re.sub(r"\(\d\)", "", label).strip(" ,")
+
+
+def parse_ratings(text: str, document: str = "", page: int = 0) -> list[Rating]:
+    """Read the Absolute Maximum Ratings and Recommended Operating Conditions tables.
+
+    Rows come out of a PDF like 'VCC Supply voltage(2) 18 V', or split over lines:
+    'VCC Supply voltage' / 'NA555, NE555, SA555 4.5 16' / 'V' / 'SE555 4.5 18'.
+    """
+    out: list[Rating] = []
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        m = _RATING_SECTION.match(lines[i].strip())
+        i += 1
+        if not m:
+            continue
+        kind = "Absolute maximum rating" if m.group(1).lower().startswith("abs") else "Recommended operating condition"
+        columns = ["MAX"] if kind.startswith("Abs") else ["MIN", "MAX"]
+        param: str | None = None
+        section: list[Rating] = []
+        while i < len(lines):
+            line = lines[i].strip()
+            if _SECTION_END.match(line) or _RATING_SECTION.match(line):
+                break
+            i += 1
+            tokens = line.split()
+            if not tokens:
+                continue
+            if all(t in ("MIN", "NOM", "TYP", "MAX", "UNIT") for t in tokens):
+                columns = [t for t in tokens if t != "UNIT"]
+                continue
+            if len(tokens) == 1 and tokens[0] in _UNIT_TOKENS:
+                # A unit on its own line belongs to the rows just above it.
+                section = [r if r.unit or r.parameter != param else
+                           Rating(r.kind, r.parameter, r.variant, r.values, tokens[0], r.document, r.page)
+                           for r in section]
+                continue
+            unit = tokens.pop() if tokens[-1] in _UNIT_TOKENS else ""
+            nums: list[str] = []
+            while tokens and (_NUMBER.match(tokens[-1]) or (tokens[-1] == "VCC" and unit)):
+                nums.insert(0, tokens.pop().replace("–", "-").replace("−", "-"))
+            label = _clean(" ".join(tokens))
+            is_variant = bool(tokens) and all(_PART.match(t) for t in tokens)
+            if not is_variant and label:
+                param = label
+            if not nums or not param:
+                continue
+            cols = columns[-len(nums):] if len(nums) <= len(columns) else columns
+            if len(nums) == 1 and "MAX" in columns:
+                cols = ["MAX"]
+            values = dict(zip(cols, nums))
+            section.append(Rating(kind, param, label if is_variant else None, values, unit, document, page))
+        # Variants of one parameter share a unit when only one of them shows it.
+        units = {r.parameter: r.unit for r in section if r.unit}
+        out += [r if r.unit else Rating(r.kind, r.parameter, r.variant, r.values,
+                                         units.get(r.parameter, ""), r.document, r.page)
+                for r in section]
+    # A real rating always has a unit; this drops page footers like '... MARCH 2026'.
+    return [r for r in out if r.unit]
+
+
+def find_ratings(sheets: list[Datasheet]) -> list[Rating]:
+    return [r for s in sheets for n, t in enumerate(s.pages, start=1) for r in parse_ratings(t, s.title, n)]
+
+
+def rating_facts(question: str, ratings: list[Rating]) -> str:
+    """The ratings a question asks about, as text. '' if it isn't about limits."""
+    if not _CUES.search(question):
+        return ""
+    asked = set(tokenize(question)) - {"max", "min", "rating", "voltage", "current", "temperature"}
+    generic = set(tokenize(question)) & {"voltage", "current", "temperature"}
+    picked = []
+    for r in ratings:
+        words = set(tokenize(r.parameter))
+        if words & asked or (generic and words & generic and not asked & _ANY_PARAMETER_WORD):
+            picked.append(r.describe())
+    return "\n".join(dict.fromkeys(picked))
+
+
+# Words that name a specific parameter; if the question uses one, only matching rows count.
+_ANY_PARAMETER_WORD = {"supply", "input", "output", "junction", "storage", "lead", "case",
+                       "free", "air", "operating", "vcc", "vdd", "power", "dissipation"}
+
+
 # --- checking an answer --------------------------------------------------------
 
 _LABEL = re.compile(r"\[\s*([^\[\]\n]*?\.pdf)\s*[,;:]?\s*(?:p|pp|pg|page|pages)\.?\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*\]", re.I)
@@ -196,8 +315,29 @@ def _norm(text: str) -> str:
 
 
 def _value_on(value: str, unit: str, page_text: str) -> bool:
+    """True if the page has the value with that unit. Tables often give a range
+    with one unit, like '4.5 16v' (min, max), so up to three other numbers may
+    stand between the value and its unit."""
     unit = _norm(unit)
-    return re.search(rf"(?<![\d.]){re.escape(value)}{re.escape(unit)}(?![a-zω])", page_text) is not None
+    between = r"(?:\s+[±+\-]?\d+(?:\.\d+)?){0,3}\s*"
+    pattern = rf"(?<![\d.]){re.escape(value)}{between}{re.escape(unit)}(?![a-zω])"
+    return re.search(pattern, page_text) is not None
+
+
+_HEADINGS = ("datasheet facts", "reasoning", "not verified")
+
+
+def _section_lines(text: str, name: str) -> list[str]:
+    """The lines under a heading like 'Datasheet facts:' up to the next heading."""
+    lines, inside = [], False
+    for line in text.splitlines():
+        head = line.strip().strip("*#: ").lower()
+        if head in _HEADINGS:
+            inside = head == name
+            continue
+        if inside:
+            lines.append(line)
+    return lines
 
 
 @dataclass
@@ -263,6 +403,18 @@ def check_answer(text: str, sheets: list[Datasheet], tables: list[PinTable]) -> 
         if quote not in everything:
             short = m.group(1) if len(m.group(1)) <= 70 else m.group(1)[:67] + "..."
             result.warnings.append(f'The quote "{short}" is not in the datasheet text.')
+
+    # 4. The format: every line under "Datasheet facts" needs a page label, and
+    #    the model's own reasoning doesn't belong there.
+    for line in _section_lines(text, "datasheet facts"):
+        item = line.lstrip("-*• ").strip()
+        if not item or item.lower().rstrip(".") in ("nothing", "none", "n/a"):
+            continue
+        short = item if len(item) <= 70 else item[:67] + "..."
+        if re.match(r"(likely|in general|probably|i think|it is recommended)\b", item, re.I):
+            result.warnings.append(f'Reasoning was listed as a datasheet fact: "{short}"')
+        elif not _LABEL.search(item) and not re.search(r"\[\s*(?:p|pp|page)\.?\s*\d+", item, re.I):
+            result.warnings.append(f'Listed as a datasheet fact but no page is cited: "{short}"')
 
     # Each problem once, in order.
     result.warnings = list(dict.fromkeys(result.warnings))

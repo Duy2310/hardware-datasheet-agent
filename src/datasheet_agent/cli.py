@@ -173,10 +173,11 @@ def ask(chat: BaseChat, question: str) -> None:
         print(yellow("\nVerification: these parts of the answer don't match the datasheet:"))
         for w in answer.warnings:
             print(yellow(f"  ⚠ {w}"))
+        print(dim("  Other statements were not checked."))
     elif answer.checks:
-        n = answer.checks
-        print(dim(f"Verification: ✓ {n} fact{'s' if n != 1 else ''} checked against the "
-                  "datasheet (pin numbers, values, quotes)."))
+        items = "1 item" if answer.checks == 1 else f"{answer.checks} items"
+        print(dim(f"Verification: ✓ {items} (pin numbers, values, quotes) matched the "
+                  "datasheet. Other statements were not checked."))
     if answer.served_by:
         print(dim(f"(answered by {answer.served_by})"))
     print()

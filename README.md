@@ -107,14 +107,21 @@ no-connect pins, and still cite the right page (llama3.2 once said the NE555's R
 is pin 18; it is pin 4). So code does the parts code is good at
 (`src/datasheet_agent/verify.py`):
 
-- It reads pin-function tables from the page text and gives the model the pin
-  numbers as **checked pin facts**, per package. Mock mode shows them too.
+- It reads the pin-function table and the Absolute Maximum Ratings and
+  Recommended Operating Conditions tables from the page text, and gives the model
+  the rows a question needs as **checked facts**: pin numbers per package, and
+  limits as clean lines such as "Recommended operating condition: VCC Supply
+  voltage, NE555: min 4.5 V, max 16 V [ne555.pdf p.4]". Mock mode shows them too.
+- Each passage is labeled with its section heading, so a piece cut from the
+  middle of a table still says which table it belongs to.
 - The model must answer in three parts: **Datasheet facts** (each with a page
   label), **Reasoning** (its own inferences, marked as such) and **Not verified**.
 - After each answer, code checks every pin number against the pin table, every
   value with a unit (`16 V`, `200 mA`) against the pages its sentence cites, and
-  every quote against the datasheet text. The CLI shows ✓ when all match and a
-  ⚠ line for each one that doesn't.
+  every quote against the datasheet text. It also flags lines under "Datasheet
+  facts" that cite no page or are really reasoning. The CLI shows ✓ when all match
+  and a ⚠ line for each one that doesn't. Statements without a pin number, value
+  or quote can't be checked this way, and the CLI says so.
 
 Limits of the free backends:
 - Scanned PDFs (images without a text layer) can't be read.
@@ -133,7 +140,7 @@ caching and refusal fallback on. See `src/datasheet_agent/claude_backend.py`.
 | `src/datasheet_agent/cli.py` | the command-line chat and backend choice |
 | `src/datasheet_agent/library.py` | loading PDFs and extracting page text |
 | `src/datasheet_agent/search.py` | splitting pages into passages and keyword search |
-| `src/datasheet_agent/verify.py` | reading pin tables and checking answers against the datasheet |
+| `src/datasheet_agent/verify.py` | reading pin and ratings tables, and checking answers against the datasheet |
 | `src/datasheet_agent/local.py` | the mock and Ollama backends |
 | `src/datasheet_agent/claude_backend.py` | the optional Claude backend |
 | `src/datasheet_agent/prompts.py` | system prompts |

@@ -20,7 +20,16 @@ from .base import Answer, BaseChat, CiteCallback, SourceIndex, TextCallback
 from .library import Datasheet, DatasheetError
 from .prompts import LOCAL_SYSTEM_PROMPT
 from .search import Passage, PassageIndex, matching_lines, passages_of
-from .verify import PinTable, check_answer, find_pin_tables, mentioned_pins, pin_facts
+from .verify import (
+    PinTable,
+    Rating,
+    check_answer,
+    find_pin_tables,
+    find_ratings,
+    mentioned_pins,
+    pin_facts,
+    rating_facts,
+)
 
 DEFAULT_OLLAMA_MODEL = "llama3.1:8b"
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
@@ -39,6 +48,7 @@ class LocalChat(BaseChat):
         super().__init__(model)
         self._index: PassageIndex | None = None
         self._pin_tables: list[PinTable] | None = None
+        self._ratings: list[Rating] | None = None
         self.turns: list[tuple[str, str]] = []  # (question, answer)
 
     def add_datasheet(self, sheet: Datasheet) -> None:
@@ -50,6 +60,7 @@ class LocalChat(BaseChat):
         super().add_datasheet(sheet)
         self._index = None
         self._pin_tables = None
+        self._ratings = None
 
     @property
     def pin_tables(self) -> list[PinTable]:
@@ -57,6 +68,18 @@ class LocalChat(BaseChat):
         if self._pin_tables is None:
             self._pin_tables = find_pin_tables(self.datasheets)
         return self._pin_tables
+
+    @property
+    def ratings(self) -> list[Rating]:
+        """Absolute maximum and recommended operating values, read by code."""
+        if self._ratings is None:
+            self._ratings = find_ratings(self.datasheets)
+        return self._ratings
+
+    def checked_facts(self, question: str) -> str:
+        """Pin numbers and ratings that apply to the question, read by code."""
+        parts = [pin_facts(question, self.pin_tables), rating_facts(question, self.ratings)]
+        return "\n\n".join(p for p in parts if p)
 
     @property
     def index(self) -> PassageIndex:
@@ -114,9 +137,9 @@ class MockChat(LocalChat):
         index = SourceIndex()
         parts = ["[Mock mode: no AI model. These are the datasheet passages that best "
                  "match your question.]\n"]
-        facts = pin_facts(question, self.pin_tables)
+        facts = self.checked_facts(question)
         if facts:
-            parts.append(f"\nChecked pin facts (read from the pin table by code):\n{facts}\n")
+            parts.append(f"\nChecked facts (read from the datasheet tables by code):\n{facts}\n")
         query = self.search_query(question)
         by_page: dict[tuple[str, int], list[str]] = {}
         for p in passages:  # best first; passages from one page are shown together
@@ -231,8 +254,8 @@ class OllamaChat(LocalChat):
         for q, a in self.turns[-self.history_turns:]:
             messages += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
         excerpts = "\n\n".join(f"[{p.label()}]\n{p.text}" for p in passages)
-        facts = pin_facts(question, self.pin_tables)
-        checked = f"CHECKED PIN FACTS:\n{facts}\n\n" if facts else ""
+        facts = self.checked_facts(question)
+        checked = f"CHECKED FACTS:\n{facts}\n\n" if facts else ""
         messages.append({
             "role": "user",
             "content": f"{checked}Datasheet excerpts:\n\n{excerpts}\n\n---\nQuestion: {question}",
@@ -262,6 +285,8 @@ class OllamaChat(LocalChat):
         shown = {(p.document, p.page) for p in passages}
         for table, _ in mentioned_pins(question, self.pin_tables):
             shown.add((table.document, table.page))
+        if rating_facts(question, self.ratings):
+            shown |= {(r.document, r.page) for r in self.ratings}
         index = SourceIndex()
         for doc, start, end in parse_citations(text, [d.title for d in self.datasheets]):
             # Only list pages the model was actually shown; small models
