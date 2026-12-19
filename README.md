@@ -146,6 +146,38 @@ caching and refusal fallback on. See `src/datasheet_agent/claude_backend.py`.
 | `src/datasheet_agent/claude_backend.py` | the optional Claude backend |
 | `src/datasheet_agent/prompts.py` | system prompts |
 | `src/datasheet_agent/demo.py` | the built-in demo datasheet |
+| `src/datasheet_agent/evaluate.py` | the accuracy evaluation |
+| `evals/ne555.json` | the NE555 question set and answer key |
+| `evals/results/` | saved evaluation runs |
+
+## Measuring accuracy
+
+`evals/ne555.json` holds 12 questions about TI's NE555 datasheet with answers
+checked by hand: pin numbers (each question names the chip and package), supply
+voltage and output current limits, the temperature range, and two questions the
+datasheet can't answer. With Ollama running and your copy of the datasheet at
+`datasheets/ne555.pdf`:
+
+```bash
+python -m datasheet_agent.evaluate --model llama3.2
+```
+
+It first checks that your PDF has the answer key's values on the expected pages,
+then asks each question on its own and scores the answer on five separate criteria:
+
+| Criterion | Passes when |
+| --- | --- |
+| Correct value | the expected pin number or value is under "Datasheet facts" |
+| Right page cited | that fact cites the page the value is on |
+| No ⚠ warnings | the verification checks found nothing (this alone doesn't prove the answer right) |
+| No wrong claims | nothing outside "Not verified" contradicts the answer key, even when the right value is there too |
+| Admits unknowns | for unanswerable questions, the model says so under "Not verified" and invents nothing |
+
+Only the model's own text is scored; the checked facts that code prints under each
+answer are saved but not counted. Each run writes a file to `evals/results/` with
+every answer, the scores, the model and its Ollama digest, the code commit and the
+settings, so runs of different models and code versions can be compared. The scorer
+looks for patterns in the text, so read the saved answers when a score looks off.
 
 ## Tests
 
@@ -155,4 +187,7 @@ pytest
 ```
 
 The tests need no model, API key or network: Ollama is replaced by a small fake
-server that speaks its HTTP API, and Claude by a fake client.
+server that speaks its HTTP API, and Claude by a fake client. Tests that need a
+real datasheet layout use `tests/data/kt7210_page*.txt`, made-up pages for a
+fictional timer that come out of a PDF as jumbled as a real 555 datasheet does.
+These tests check the code, not model accuracy.

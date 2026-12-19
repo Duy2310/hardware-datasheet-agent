@@ -8,7 +8,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
 class FakeOllama:
-    """Speaks enough of Ollama's HTTP API: GET /api/tags, POST /api/chat (streamed)."""
+    """Speaks enough of Ollama's HTTP API: GET /api/tags, POST /api/chat (streamed).
+
+    `reply` is the answer text, or a function from the request body to the text.
+    """
 
     def __init__(self, models=("llama3.1:8b",), reply="Max VIN is 15 V [dm1117.pdf p.2]."):
         self.models = list(models)
@@ -40,7 +43,8 @@ class FakeOllama:
                 if body["model"] not in fake.models and name not in fake.models:  # like Ollama
                     self._send(404, json.dumps({"error": f"model '{body['model']}' not found"}).encode())
                     return
-                words = fake.reply.split(" ")
+                reply = fake.reply(body) if callable(fake.reply) else fake.reply
+                words = reply.split(" ")
                 lines = [
                     {"message": {"role": "assistant", "content": w + (" " if i < len(words) - 1 else "")}, "done": False}
                     for i, w in enumerate(words)

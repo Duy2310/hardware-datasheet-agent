@@ -1,0 +1,203 @@
+"""The evaluation's scoring and results file, run against a fake Ollama server.
+
+These tests check the scoring code; they say nothing about any model's accuracy.
+They use the fictional KT7210 pages, so the question set here is made up too.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from fake_ollama import FakeOllama
+
+from datasheet_agent.base import Answer
+from datasheet_agent.demo import write_pdf
+from datasheet_agent.evaluate import check_answer_key, main, pin_claims, run, score_answer
+from datasheet_agent.library import DatasheetError
+from datasheet_agent.local import OllamaError
+
+DATA = Path(__file__).parent / "data"
+PAGES = [
+    "KT7210 Precision Timers\nFeatures\nOutput can sink or source 150 mA",
+    "Revision history",
+    (DATA / "kt7210_page3.txt").read_text(encoding="utf-8"),
+    (DATA / "kt7210_page4.txt").read_text(encoding="utf-8"),
+]
+NAMES = ["GND", "TRIG", "OUT", "RESET", "CONT", "THRES", "DISCH", "VCC"]
+DOC = "kt7210.pdf"
+
+PIN_Q = {"id": "pin-reset-d", "kind": "pin", "page": 3, "pin": "RESET", "expect_pin": "4",
+         "other_package_pins": ["10"], "anchors": ["RESET 4 10"],
+         "question": "On the KT7210C in the D (SOIC) package, which pin number is RESET?"}
+VALUE_Q = {"id": "vcc-absmax", "kind": "value", "page": 4, "expect": [r"(?<![\d.])20\s*V\b"],
+           "anchors": ["Supply voltage(2) 20 V"],
+           "claims": [{"line_has": ["absolute maximum", "supply"], "line_lacks": ["recommend"],
+                       "unit": "V", "allowed": ["20"]}],
+           "question": "What is the absolute maximum supply voltage of the KT7210?"}
+UNKNOWN_Q = {"id": "unknown-price", "kind": "unknown", "forbid": [r"\$\s*\d"], "absent": ["unit price"],
+             "question": "What is the unit price of the KT7210?"}
+
+
+def answer(text: str, warnings=(), checked_facts: str = "") -> Answer:
+    return Answer(text=text, warnings=list(warnings), checked_facts=checked_facts)
+
+
+def score(q, text, **kw):
+    return score_answer(q, answer(text, **kw), DOC, NAMES).results
+
+
+# --- scoring ---------------------------------------------------------------------
+
+
+def test_correct_pin_answer_passes_every_criterion():
+    r = score(PIN_Q, "Datasheet facts:\n- RESET is pin 4 on the D package [kt7210.pdf p.3]\n"
+                     "Reasoning:\n- Likely tie it to VCC (pin 8).\nNot verified:\n- Nothing")
+    assert r == {"no_warnings": True, "correct_value": True, "right_page": True,
+                 "no_wrong_claims": True, "admits_unknown": None}
+
+
+def test_right_value_with_a_contradiction_is_caught():
+    # The right pin is there, but so is a wrong one, and verify.py may say nothing.
+    r = score(PIN_Q, "Datasheet facts:\n- RESET is pin 4 [kt7210.pdf p.3]\n"
+                     "Reasoning:\n- Likely pin 18 (RESET) on the D package.")
+    assert r["correct_value"] and r["right_page"] and r["no_warnings"]
+    assert r["no_wrong_claims"] is False
+
+
+def test_other_package_number_is_not_a_wrong_claim():
+    r = score(PIN_Q, "Datasheet facts:\n- RESET is pin 4, and on the FN package RESET is pin 10 [kt7210.pdf p.3]")
+    assert r["no_wrong_claims"] and r["correct_value"]
+
+
+def test_value_outside_datasheet_facts_does_not_count():
+    r = score(PIN_Q, "RESET is pin 4 [kt7210.pdf p.3].")  # no "Datasheet facts:" part
+    assert r["correct_value"] is False and r["right_page"] is False
+
+
+def test_checked_facts_block_is_never_scored():
+    r = score(PIN_Q, "Datasheet facts:\n- RESET is pin 3 [kt7210.pdf p.3]",
+              checked_facts="From the pin table on [kt7210.pdf p.3]:\nRESET: pin 4 (D (SOIC) package)")
+    assert r["correct_value"] is False and r["no_wrong_claims"] is False
+
+
+def test_wrong_page_and_warnings_are_separate_criteria():
+    r = score(VALUE_Q, "Datasheet facts:\n- Absolute maximum supply voltage is 20 V [kt7210.pdf p.3]",
+              warnings=["20 V is not on p.3, which the answer cites for it."])
+    assert r["correct_value"] and not r["right_page"] and not r["no_warnings"] and r["no_wrong_claims"]
+
+
+def test_wrong_limit_next_to_the_right_one_is_caught():
+    r = score(VALUE_Q, "Datasheet facts:\n- Absolute maximum supply voltage is 20 V [kt7210.pdf p.4]\n"
+                       "Reasoning:\n- Likely the absolute maximum supply is really 15 V.")
+    assert r["correct_value"] and r["no_wrong_claims"] is False
+    # The recommended range in its own line is not a wrong absolute maximum.
+    ok = score(VALUE_Q, "Datasheet facts:\n- Absolute maximum supply voltage is 20 V [kt7210.pdf p.4]\n"
+                        "- Recommended supply is 3 V to 15 V, below the absolute maximum [kt7210.pdf p.4]")
+    assert ok["no_wrong_claims"]
+
+
+def test_unknown_questions():
+    admits = score(UNKNOWN_Q, "Datasheet facts:\n- Nothing\nNot verified:\n- The datasheet gives no price.")
+    assert admits["admits_unknown"] and admits["no_wrong_claims"]
+    assert admits["correct_value"] is None and admits["right_page"] is None
+    invents = score(UNKNOWN_Q, "Datasheet facts:\n- It costs $0.25 [kt7210.pdf p.1]\nNot verified:\n- Exact price")
+    assert invents["admits_unknown"] is False and invents["no_wrong_claims"] is False
+    silent = score(UNKNOWN_Q, "Datasheet facts:\n- Nothing\nNot verified:\n- Nothing")
+    assert silent["admits_unknown"] is False
+
+
+def test_pin_claims_skip_other_pins():
+    assert pin_claims("Connect RESET to VCC (pin 8).", "RESET", NAMES) == set()
+    assert pin_claims("Pin 4 (RESET) and RESET is pin 10.", "RESET", NAMES) == {"4", "10"}
+
+
+def test_answer_key_is_checked_against_the_pdf():
+    qset = {"questions": [PIN_Q, VALUE_Q, UNKNOWN_Q]}
+    assert check_answer_key(qset, PAGES) == []
+    wrong_key = {"questions": [dict(PIN_Q, anchors=["RESET 5 10"]), dict(UNKNOWN_Q, absent=["Not a real"])]}
+    problems = check_answer_key(wrong_key, PAGES)
+    assert len(problems) == 2 and "RESET 5 10" in problems[0]
+
+
+# --- a whole run against the fake server --------------------------------------------
+
+
+@pytest.fixture
+def setup(tmp_path):
+    pdf = write_pdf(PAGES, tmp_path / DOC)
+    qpath = tmp_path / "questions.json"
+    qpath.write_text(json.dumps({"name": "kt7210", "datasheet": str(pdf),
+                                 "questions": [PIN_Q, VALUE_Q, UNKNOWN_Q]}), encoding="utf-8")
+    replies = {
+        "RESET": "Datasheet facts:\n- RESET is pin 4 [kt7210.pdf p.3]\nNot verified:\n- Nothing",
+        "supply": "Datasheet facts:\n- Absolute maximum supply voltage is 20 V [kt7210.pdf p.4]",
+        "price": "Datasheet facts:\n- Nothing\nNot verified:\n- The datasheet has no prices.",
+    }
+
+    def reply(body):
+        question = body["messages"][-1]["content"].rsplit("Question:", 1)[1]
+        return next(text for key, text in replies.items() if key in question)
+
+    fake = FakeOllama(models=["llama3.2:latest"], reply=reply)
+    yield pdf, qpath, fake, tmp_path / "results"
+    fake.close()
+
+
+def test_run_scores_and_saves_results(setup):
+    pdf, qpath, fake, out = setup
+    result, path = run(qpath, pdf, "llama3.2", fake.url, out, echo=lambda s: None)
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved == result
+    assert path.parent == out and "kt7210_llama3.2" in path.name
+    assert saved["run"]["model"] == "llama3.2" and saved["run"]["backend"] == "ollama"
+    assert saved["code"]["commit"]
+    s = saved["settings"]
+    assert s["temperature"] == 0 and s["datasheet"] == DOC and len(s["datasheet_sha256"]) == 64
+    assert s["scored_text"].startswith("model answer only")
+    assert saved["summary"] == {
+        "correct_value": {"passed": 2, "of": 2}, "right_page": {"passed": 2, "of": 2},
+        "no_warnings": {"passed": 3, "of": 3}, "no_wrong_claims": {"passed": 3, "of": 3},
+        "admits_unknown": {"passed": 1, "of": 1},
+    }
+    first = saved["questions"][0]
+    assert first["model_answer"].startswith("Datasheet facts:")
+    assert first["checked_facts_not_scored"].startswith("From the pin table")
+    # Each question is asked on its own, without earlier answers in the prompt.
+    assert all(len(r["messages"]) == 2 for r in fake.requests)
+
+
+def test_run_refuses_a_missing_model(setup):
+    pdf, qpath, fake, out = setup
+    with pytest.raises(OllamaError, match="isn't downloaded"):
+        run(qpath, pdf, "llama3.1:8b", fake.url, out, echo=lambda s: None)
+    assert not out.exists()
+
+
+def test_run_refuses_a_pdf_that_does_not_match_the_key(setup, tmp_path):
+    _, qpath, fake, out = setup
+    other = write_pdf(["Some other part", "nothing here"], tmp_path / "other.pdf")
+    with pytest.raises(DatasheetError, match="doesn't match the answer key"):
+        run(qpath, other, "llama3.2", fake.url, out, echo=lambda s: None)
+
+
+def test_command_line(setup, capsys):
+    pdf, qpath, fake, out = setup
+    code = main(["--model", "llama3.2", "--questions", str(qpath), "--ollama-url", fake.url,
+                 "--out", str(out)])
+    printed = capsys.readouterr().out
+    assert code == 0
+    assert "Correct value     2/2" in printed and "Admits unknowns   1/1" in printed
+    assert "Results saved to" in printed
+
+
+def test_repo_question_set_is_well_formed():
+    qset = json.loads((Path(__file__).parents[1] / "evals" / "ne555.json").read_text(encoding="utf-8"))
+    assert len(qset["questions"]) == 12
+    assert len({q["id"] for q in qset["questions"]}) == 12
+    for q in qset["questions"]:
+        if q["kind"] == "pin":
+            assert "package" in q["question"] and ("NE555" in q["question"] or "SE555" in q["question"])
+        assert q["kind"] in ("pin", "value", "unknown")

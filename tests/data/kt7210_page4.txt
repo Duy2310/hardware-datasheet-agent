@@ -1,0 +1,46 @@
+5 Specifications
+5.1 Absolute Maximum Ratings
+across the full operating temperature range (unless noted)(1)
+MIN MAX UNIT
+VCC Supply voltage(2) 20 V
+VI Input voltage CONT, RESET, THRES, TRIG VCC V
+IO Output current ±250 mA
+TJ Junction temperature 150 °C
+Case temperature for 30 seconds FN package 250 °C
+Lead temperature 2mm from case JD package, 30 seconds 280 °C
+Tstg Storage temperature –60 150 °C
+(1) Stresses past these limits can destroy the part at once. The limits are stress ratings only: the part is 
+not meant to run at these levels or at any level past those in Recommended Operating Conditions. Between 
+the recommended range and these limits the part may not meet its specifications, and long use there 
+can lower its reliability and shorten its life.
+(2) Voltages are measured from GND.
+5.2 ESD Ratings
+VALUE UNIT
+V(ESD) Electrostatic discharge
+Human-body model (HBM), test method A
+(1)
+±1000
+V
+Charged device model (CDM), test method B
+(2)
+±750
+(1) 1000V HBM is enough for handling with ordinary ESD precautions.
+(2) 750V CDM is enough for handling with ordinary ESD precautions.
+5.3 Recommended Operating Conditions
+across the full operating temperature range (unless noted)
+MIN MAX UNIT
+VCC Supply voltage
+KT7210C, KT7210I 3 15
+V
+KT7210M 3 18
+IO Output current ±150 mA
+TA Operating ambient temperature
+KT7210C 0 70
+°C
+KT7210I –40 85
+KT7210M –55 125
+KT7210C, KT7210I, KT7210M
+KT7210-DS REV C – FICTIONAL TEST DATASHEET – JUNE 2026
+ example.invalid
+4 Fictional part for software tests
+Not a real product
