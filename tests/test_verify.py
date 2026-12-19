@@ -344,3 +344,29 @@ def test_checked_facts_are_shown_even_when_the_model_leaves_them_out(ollama, kt7
     other = chat.ask("What does the THRES pin do?")
     assert other.checked_facts.startswith("From the pin table on [kt7210.pdf p.3]:\nTHRES: pin 6")
     assert "Supply voltage" not in other.checked_facts
+
+
+# --- found in the first llama3.2 evaluation (evals/results/2026-12-19_015559...) ------
+
+
+def test_value_from_a_row_that_shares_the_unit_line(kt7210, tables):
+    # In the ambient temperature table the '°C' line follows only the first row
+    # (KT7210C), so the page text never puts '85' next to a unit. The NE555 page
+    # has the same layout, and "70 °C" there was wrongly flagged.
+    ratings = parse_ratings(PAGE4, "kt7210.pdf", 4)
+    ok = check_answer("KT7210I ambient temperature: -40 °C to 85 °C [kt7210.pdf p.4]",
+                      [kt7210], tables, ratings)
+    assert ok.warnings == [] and ok.checks == 2
+    # Still caught: a value in no row, the right number with the wrong unit, a wrong page.
+    for wrong in ("KT7210I maximum is 90 °C [kt7210.pdf p.4]",
+                  "KT7210I maximum is 85 V [kt7210.pdf p.4]",
+                  "KT7210I maximum is 85 °C [kt7210.pdf p.3]"):
+        assert len(check_answer(wrong, [kt7210], tables, ratings).warnings) == 1, wrong
+
+
+def test_ollama_answer_with_a_shared_unit_value_passes(ollama, kt7210):
+    ollama.reply = "Datasheet facts:\n- KT7210M ambient temperature max 125 °C [kt7210.pdf p.4]"
+    chat = OllamaChat(base_url=ollama.url)
+    chat.add_datasheet(kt7210)
+    answer = chat.ask("What is the operating temperature range of the KT7210M?")
+    assert answer.warnings == [] and answer.checks == 1

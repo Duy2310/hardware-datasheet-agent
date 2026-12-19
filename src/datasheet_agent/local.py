@@ -297,7 +297,7 @@ class OllamaChat(LocalChat):
         searched = SourceIndex()
         for p in passages:
             searched.add(p.document, p.page)
-        result = check_answer(text, self.datasheets, self.pin_tables)
+        result = check_answer(text, self.datasheets, self.pin_tables, self.ratings)
         return Answer(
             text=text,
             sources=index.sources,

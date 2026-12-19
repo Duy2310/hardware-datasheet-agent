@@ -201,3 +201,24 @@ def test_repo_question_set_is_well_formed():
         if q["kind"] == "pin":
             assert "package" in q["question"] and ("NE555" in q["question"] or "SE555" in q["question"])
         assert q["kind"] in ("pin", "value", "unknown")
+
+
+def test_repo_temperature_key_accepts_split_rows_and_rejects_wrong_values():
+    # llama3.2 answered "MIN 0 °C" / "MAX 70 °C [p.4]" on two lines; the key used to
+    # need both on one line, unlike the supply range question.
+    qset = json.loads((Path(__file__).parents[1] / "evals" / "ne555.json").read_text(encoding="utf-8"))
+    q = next(x for x in qset["questions"] if x["id"] == "ta-range")
+    doc = "ne555.pdf"
+
+    def scored(facts):
+        return score_answer(q, answer("Datasheet facts:\n" + facts), doc, NAMES).results
+
+    split = scored("- MIN 0 °C\n- MAX 70 °C [ne555.pdf p.4]")
+    assert split["correct_value"] and split["right_page"] is False  # the 0 °C line cites nothing
+    for good in ("- 0 °C to 70 °C [ne555.pdf p.4]", "- 0 to 70 °C [ne555.pdf p.4]",
+                 "- NE555: 0°C to +70°C [ne555.pdf p.4]"):
+        r = scored(good)
+        assert r["correct_value"] and r["right_page"], good
+    for bad in ("- -40 °C to 70 °C [ne555.pdf p.4]", "- 10 °C to 70 °C [ne555.pdf p.4]",
+                "- 0 °C to 85 °C [ne555.pdf p.4]"):
+        assert scored(bad)["correct_value"] is False, bad

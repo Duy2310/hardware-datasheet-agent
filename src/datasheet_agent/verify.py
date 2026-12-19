@@ -346,7 +346,23 @@ class CheckResult:
     warnings: list[str] = field(default_factory=list)
 
 
-def check_answer(text: str, sheets: list[Datasheet], tables: list[PinTable]) -> CheckResult:
+def _in_ratings(value: str, unit: str, ratings: list[Rating]) -> bool:
+    """True if a parsed ratings row has the value with that unit. Tables often print
+    one unit for several rows ('NA555 -40 105' / '°C' / 'NE555 0 70'), so in the page
+    text a later row's value has no unit next to it; the ratings parser reads it right."""
+    unit = _norm(unit)
+    return any(
+        _norm(r.unit) == unit and value in {v.lstrip("±+-–−") for v in r.values.values()}
+        for r in ratings
+    )
+
+
+def check_answer(
+    text: str,
+    sheets: list[Datasheet],
+    tables: list[PinTable],
+    ratings: list[Rating] | None = None,
+) -> CheckResult:
     """Check pin numbers, values and quotes in an answer against the datasheets."""
     result = CheckResult()
     pages = {(s.title.lower(), n): _norm(t) for s in sheets for n, t in enumerate(s.pages, start=1)}
@@ -375,23 +391,25 @@ def check_answer(text: str, sheets: list[Datasheet], tables: list[PinTable]) -> 
 
     # 2. Values (16 V, 200 mA, ...) in sentences that cite pages.
     for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
-        cited = [
-            pages.get((m.group(1).strip().lower(), p))
+        keys = [
+            (m.group(1).strip().lower(), p)
             for m in _LABEL.finditer(sentence)
             for p in range(int(m.group(2)), int(m.group(3) or m.group(2)) + 1)
         ]
-        cited = [c for c in cited if c is not None]
-        if len(titles) == 1 and not cited:
+        keys = [k for k in keys if k in pages]
+        if len(titles) == 1 and not keys:
             only = next(iter(titles))
-            cited = [pages.get((only, int(m.group(1))))
-                     for m in re.finditer(r"\[\s*(?:p|pp|page)\.?\s*(\d+)\s*\]", sentence, re.I)]
-            cited = [c for c in cited if c is not None]
-        if not cited:
+            keys = [(only, int(m.group(1)))
+                    for m in re.finditer(r"\[\s*(?:p|pp|page)\.?\s*(\d+)\s*\]", sentence, re.I)]
+            keys = [k for k in keys if k in pages]
+        if not keys:
             continue
+        cited = [pages[k] for k in keys]
+        rows = [r for r in ratings or [] if (r.document.lower(), r.page) in keys]
         for m in _VALUE.finditer(_LABEL.sub("", sentence)):
             value, unit = m.group(1), m.group(2)
             result.checks += 1
-            if not any(_value_on(value, unit, page) for page in cited):
+            if not any(_value_on(value, unit, page) for page in cited) and not _in_ratings(value, unit, rows):
                 labels = ", ".join(f"p.{l.group(2)}" for l in _LABEL.finditer(sentence)) or "the cited page"
                 result.warnings.append(f"{m.group(0).strip()} is not on {labels}, which the answer cites for it.")
 
