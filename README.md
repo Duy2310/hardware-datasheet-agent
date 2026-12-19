@@ -111,7 +111,8 @@ is pin 18; it is pin 4). So code does the parts code is good at
   Recommended Operating Conditions tables from the page text, and gives the model
   the rows a question needs as **checked facts**: pin numbers per package, and
   limits as clean lines such as "Recommended operating condition: VCC Supply
-  voltage, NE555: min 4.5 V, max 16 V [ne555.pdf p.4]". Mock mode shows them too.
+  voltage, NE555: min 4.5 V, max 16 V [ne555.pdf p.4]". The CLI also prints them
+  under the answer, so you see them even when the model leaves one out.
 - Each passage is labeled with its section heading, so a piece cut from the
   middle of a table still says which table it belongs to.
 - The model must answer in three parts: **Datasheet facts** (each with a page

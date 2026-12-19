@@ -300,7 +300,7 @@ _ANY_PARAMETER_WORD = {"supply", "input", "output", "junction", "storage", "lead
 
 # --- checking an answer --------------------------------------------------------
 
-_LABEL = re.compile(r"\[\s*([^\[\]\n]*?\.pdf)\s*[,;:]?\s*(?:p|pp|pg|page|pages)\.?\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*\]", re.I)
+_LABEL = re.compile(r"\[\s*([^\[\]\n]*?\.pdf)\s*[,;:]?\s*(?:p|pp|pg|page|pages)\.?\s*(\d+)(?:\s*[-–]\s*(\d+))?(?:[\s,;(][^\[\]\n]*)?\]", re.I)
 _UNITS = r"(mv|v|ma|µa|ua|na|a|kω|mω|ω|kohm|ohm|ohms|khz|mhz|hz|°c|mw|w|ns|µs|us|ms|pf|nf|µf|uf|%)"
 _VALUE = re.compile(rf"(?<![\w.])(\d+(?:\.\d+)?)\s*{_UNITS}(?![a-zω])", re.I)
 _QUOTE = re.compile(r"[\"“]([^\"”\n]{20,})[\"”]")

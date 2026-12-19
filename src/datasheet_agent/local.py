@@ -305,12 +305,13 @@ class OllamaChat(LocalChat):
             pages_searched=searched.sources,
             checks=result.checks,
             warnings=result.warnings,
+            checked_facts=self.checked_facts(question),
         )
 
 
 _CITE = re.compile(
     r"\[\s*(?:(?P<doc>[^\[\]\n]*?\.pdf)\s*[,;:]?\s*)?(?:p|pp|pg|page|pages)\.?\s*"
-    r"(?P<start>\d+)(?:\s*[-–]\s*(?P<end>\d+))?\s*\]",
+    r"(?P<start>\d+)(?:\s*[-–]\s*(?P<end>\d+))?(?:[\s,;(][^\[\]\n]*)?\]",
     re.IGNORECASE,
 )
 

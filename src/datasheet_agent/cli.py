@@ -163,6 +163,10 @@ def ask(chat: BaseChat, question: str) -> None:
         print(red(f"[The model declined to answer this{cat}. Try rephrasing the question.]"))
     elif answer.stop_reason == "max_tokens":
         print(red("[The answer was cut off at the length limit.]"))
+    if answer.checked_facts:
+        print(bold("\nChecked facts") + dim(" (read from the datasheet tables by code, not by the model):"))
+        for line in answer.checked_facts.splitlines():
+            print(f"  {line}" if line.strip() else "")
     if answer.sources and not answer.text.startswith("[Mock mode"):
         print(dim("\nSources:"))
         for s in answer.sources:

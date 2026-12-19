@@ -320,3 +320,28 @@ def test_mock_mode_shows_checked_ratings(ne555):
     chat.add_datasheet(ne555)
     text = chat.ask("What is the maximum supply voltage?").text
     assert "Checked facts" in text and "max 18 V" in text and "max 16 V" in text
+
+
+# --- found on a real llama3.2 run ----------------------------------------------
+
+
+def test_citation_with_extra_words_counts_as_cited(ne555, tables):
+    # llama3.2 wrote this; it used to raise "no page is cited".
+    answer = "Datasheet facts:\nRESET is pin 4 [ne555.pdf p.3]\nRESET is pin 10 [ne555.pdf p.3 (FK package)]"
+    result = check_answer(answer, [ne555], tables)
+    assert result.warnings == []
+    assert result.checks == 2
+
+
+def test_checked_facts_are_shown_even_when_the_model_leaves_them_out(ollama, ne555):
+    # llama3.2 gave only the 18 V absolute maximum and skipped the recommended range.
+    ollama.reply = "Datasheet facts:\nAbsolute maximum rating: VCC Supply voltage: max 18 V [ne555.pdf p.4]"
+    chat = OllamaChat(base_url=ollama.url)
+    chat.add_datasheet(ne555)
+    answer = chat.ask("What is the maximum supply voltage?")
+    assert "NA555, NE555, SA555: min 4.5 V, max 16 V [ne555.pdf p.4]" in answer.checked_facts
+    assert answer.warnings == []
+
+    other = chat.ask("What does the THRES pin do?")
+    assert other.checked_facts.startswith("From the pin table on [ne555.pdf p.3]:\nTHRES: pin 6")
+    assert "Supply voltage" not in other.checked_facts
