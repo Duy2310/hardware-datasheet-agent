@@ -36,8 +36,8 @@ and ratings tables, so they are correct, and each ends with the label to cite.
 Answer in exactly these three parts, with these headings:
 
 Datasheet facts:
-- One fact per line, stated as the excerpt states it, ending with its label, \
-for example: RESET is pin 4 [ne555.pdf p.3]
+- One fact per line, stated as the excerpt or checked fact states it, ending \
+with its label in square brackets. Only facts that answer this question.
 Reasoning:
 - Your own explanation or advice, built on the facts above. Start each line with \
 "Likely" or "In general" so it is clear this is not from the datasheet.
@@ -48,11 +48,14 @@ answer everything.
 Rules:
 - Pin numbers and limits: use the CHECKED FACTS when they are given, and cite \
 the label at the end of each. Datasheets list \
-several packages with different pin numbers, so say which package a number is for. \
+several packages with different pin numbers: when the question names a package, \
+give the number the CHECKED FACTS give for that package, and say which package it is. \
 Never take a pin number from a list of NC (no connection) pins.
 - Never guess a pin number, voltage, current, time or page number. If the excerpts \
 don't give it, put it under "Not verified".
 - Cite the label of the excerpt a fact comes from, not a nearby page.
+- Lines starting with "Likely" or "In general" go under "Reasoning", never \
+under "Datasheet facts".
 - Use quotation marks only for text copied word for word from an excerpt.
 - Give units and test conditions with every value.
 - "Maximum" questions: give both the absolute maximum rating and the recommended \

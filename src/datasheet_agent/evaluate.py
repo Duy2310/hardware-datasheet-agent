@@ -17,6 +17,10 @@ Each answer is scored on separate criteria, never one combined grade:
 Only the model's own text is scored. The "Checked facts" that code prints under an
 answer are saved for reference but never counted, so they can't hide a model mistake.
 
+`--rescore FILE...` scores saved answers again with the current scorer (and, with
+the PDF, the current verification), next to the original file, so a change in
+scoring can be told apart from a change in the model's answers.
+
 Every run writes a results file (evals/results/) with the answers, scores, model,
 code commit and settings. Scores come only from a real Ollama model: the tests run
 this code against a fake server, and those runs are not accuracy results.
@@ -42,7 +46,7 @@ from .base import Answer
 from .library import DatasheetError, load_datasheet
 from .local import OllamaChat, OllamaError, parse_citations
 from .prompts import LOCAL_SYSTEM_PROMPT
-from .verify import _name_pattern, _section_lines
+from .verify import _name_pattern, _section_lines, check_answer, find_pin_tables, find_ratings
 
 CRITERIA = ("correct_value", "right_page", "no_warnings", "no_wrong_claims", "admits_unknown")
 LABELS = {
@@ -311,6 +315,61 @@ def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir:
     return result, path
 
 
+def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None) -> tuple[dict, Path]:
+    """Score the saved answers of an earlier run again with the current scorer.
+
+    The answers are not changed and no model is asked. With the PDF, verification
+    runs again with the current code too; without it, the saved warnings are kept.
+    Writes '<name>.rescored-<commit>.json' next to the original and never touches it.
+    """
+    original_bytes = result_path.read_bytes()
+    original = json.loads(original_bytes)
+    qset_bytes = qset_path.read_bytes()
+    by_id = {q["id"]: q for q in json.loads(qset_bytes)["questions"]}
+    sheet = load_datasheet(pdf) if pdf else None
+    if sheet and _sha256(sheet.data) != original["settings"]["datasheet_sha256"]:
+        raise DatasheetError(f"{pdf} is not the PDF the run used (sha256 differs).")
+    tables = find_pin_tables([sheet]) if sheet else []
+    ratings = find_ratings([sheet]) if sheet else []
+    document = original["settings"]["datasheet"]
+    names = [row.name for t in tables for row in t.rows] or ["GND", "TRIG", "OUT", "RESET",
+                                                             "CONT", "THRES", "DISCH", "VCC"]
+    records = []
+    for old in original["questions"]:
+        q = by_id.get(old["id"])
+        if q is None or q["question"] != old["question"]:
+            raise ValueError(f"question {old['id']} changed or is gone from {qset_path}; can't rescore it")
+        warnings = (check_answer(old["model_answer"], [sheet], tables, ratings, q["question"]).warnings
+                    if sheet else old["verification_warnings"])
+        answer = Answer(text=old["model_answer"], warnings=warnings,
+                        checked_facts=old.get("checked_facts_not_scored", ""))
+        score = score_answer(q, answer, document, names)
+        records.append({**old, "scores": score.results, "notes": score.notes,
+                        "verification_warnings": warnings, "original_scores": old["scores"]})
+    code = git_state()
+    result = {
+        "rescored": {
+            "label": "RESCORED: saved answers, scored again; no model was run",
+            "from_file": result_path.name,
+            "from_file_sha256": _sha256(original_bytes),
+            "scorer_commit": code["commit"],
+            "scorer_uncommitted_changes": code["uncommitted_changes"],
+            "question_set_sha256": _sha256(qset_bytes),
+            "verification": "rerun with current code" if sheet else "not rerun: warnings as saved",
+            "rescored_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        },
+        "run": original["run"],
+        "code": original["code"],
+        "settings": original["settings"],
+        "summary": summarize(records),
+        "original_summary": original["summary"],
+        "questions": records,
+    }
+    out = result_path.with_name(f"{result_path.stem.split('.rescored')[0]}.rescored-{code['commit'][:7]}.json")
+    out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return result, out
+
+
 def _mark(value: bool | None) -> str:
     return "n/a" if value is None else ("✓" if value else "✗")
 
@@ -329,9 +388,15 @@ def summary_lines(result: dict) -> list[str]:
     dirty = " (with uncommitted changes)" if code["uncommitted_changes"] else ""
     lines = [f"Model {run_info['model']}, code {code['commit'][:7]}{dirty}, "
              f"{len(result['questions'])} questions"]
+    if "rescored" in result:
+        r = result["rescored"]
+        lines[0] = (f"RESCORED {r['from_file']} with scorer {r['scorer_commit'][:7]} "
+                    f"(verification {r['verification']}). " + lines[0])
     for c in CRITERIA:
         s = result["summary"][c]
-        lines.append(f"  {LABELS[c]:<17} {s['passed']}/{s['of']}")
+        before = result.get("original_summary", {}).get(c)
+        was = f"   (was {before['passed']}/{before['of']})" if before else ""
+        lines.append(f"  {LABELS[c]:<17} {s['passed']}/{s['of']}{was}")
     return lines
 
 
@@ -340,7 +405,10 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m datasheet_agent.evaluate",
         description="Score a local Ollama model on a fixed datasheet question set.",
     )
-    parser.add_argument("-m", "--model", required=True, help="Ollama model, e.g. llama3.2")
+    parser.add_argument("-m", "--model", help="Ollama model, e.g. llama3.2")
+    parser.add_argument("--rescore", type=Path, nargs="+", metavar="RESULTS",
+                        help="score saved results files again with the current scorer (no model run); "
+                             "with the PDF present, verification runs again too")
     parser.add_argument("--questions", type=Path, default=DEFAULT_SET,
                         help=f"question set (default: {DEFAULT_SET})")
     parser.add_argument("--pdf", type=Path, help="datasheet PDF (default: the one the question set names)")
@@ -348,9 +416,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help=f"results folder (default: {DEFAULT_OUT})")
     args = parser.parse_args(argv)
 
+    if not args.model and not args.rescore:
+        parser.error("give --model to run an evaluation, or --rescore with results files")
     try:
         qset = json.loads(args.questions.read_text(encoding="utf-8"))
         pdf = args.pdf or Path(qset["datasheet"])
+        if args.rescore:
+            for saved in args.rescore:
+                result, path = rescore(saved, args.questions, pdf if pdf.exists() else None)
+                print("\n".join(summary_lines(result)))
+                print(f"Saved to {path}\n")
+            return 0
         result, path = run(args.questions, pdf, args.model, args.ollama_url, args.out)
     except (OSError, DatasheetError, OllamaError, ValueError) as e:
         print(f"Evaluation stopped: {e}", file=sys.stderr)

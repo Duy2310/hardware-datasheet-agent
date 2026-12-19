@@ -176,7 +176,13 @@ then asks each question on its own and scores the answer on five separate criter
 Only the model's own text is scored; the checked facts that code prints under each
 answer are saved but not counted. Each run writes a file to `evals/results/` with
 every answer, the scores, the model and its Ollama digest, the code commit and the
-settings, so runs of different models and code versions can be compared. The scorer
+settings, so runs of different models and code versions can be compared. When the scoring
+rules change, score saved runs again before comparing them with a new one; this
+writes a labeled `.rescored-<commit>.json` copy and never changes the original:
+
+```bash
+python -m datasheet_agent.evaluate --rescore evals/results/<file>.json
+``` The scorer
 looks for patterns in the text, so read the saved answers when a score looks off.
 
 ## Tests

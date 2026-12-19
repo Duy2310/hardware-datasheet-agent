@@ -157,8 +157,53 @@ def mentioned_pins(question: str, tables: list[PinTable]) -> list[tuple[PinTable
     return found
 
 
+def _column_names(column: str) -> list[str]:
+    """Ways to name a package column: 'D (SOIC), FK (LCCC)' -> ['D', 'SOIC', 'FK', 'LCCC']."""
+    names = []
+    for part in column.split(","):
+        m = re.match(r"\s*([A-Za-z0-9-]+)\s*(?:\(([^)]+)\))?", part)
+        if m:
+            names += [n for n in m.groups() if n]
+    return names
+
+
+def _names_package(text: str, name: str) -> bool:
+    if len(name) == 1:  # 'D', 'P': only as 'D (SOIC)' or 'D package'
+        return re.search(rf"(?<![\w/]){name}\s*(?:\(|package\b|-package\b)", text) is not None
+    if len(name) == 2 and name.isalpha():  # 'FK', 'PW', 'SO': capitals only
+        return re.search(rf"(?<![\w/]){name}(?![\w/])", text) is not None
+    return re.search(rf"(?<![\w/]){re.escape(name)}(?![\w/])", text, re.I) is not None
+
+
+def requested_columns(question: str, table: PinTable) -> list[int]:
+    """The package columns the question names, e.g. 'in the FK (LCCC) package'."""
+    return [i for i, col in enumerate(table.columns)
+            if any(_names_package(question, n) for n in _column_names(col))]
+
+
+def _package_line(table: PinTable, row: PinRow, cols: list[int]) -> str:
+    """'RESET: pin 10 on the FK (LCCC) package asked about. Other packages: pin 4 (...).'"""
+    asked = []
+    for i in cols:
+        num = row.numbers[i] if i < len(row.numbers) else None
+        asked.append(f"pin {num} on the {table.columns[i]} package asked about" if num
+                     else f"no pin on the {table.columns[i]} package asked about")
+    others = [f"pin {num} ({col} package{'s' if ',' in col else ''})"
+              for i, (num, col) in enumerate(zip(row.numbers, table.columns))
+              if num and i not in cols]
+    text = f"{row.name}: " + "; ".join(asked) + "."
+    if others:
+        text += " Other packages: " + "; ".join(others) + "."
+    return f"{text} {row.description}" if row.description else text
+
+
 def pin_facts(question: str, tables: list[PinTable]) -> str:
-    """Pin facts for the question, as text for the model or the user. '' if none apply."""
+    """Pin facts for the question, as text for the model or the user. '' if none apply.
+
+    When the question names a package, each line starts with that package's pin
+    number: a small model given 'pin 4 (D ... packages); pin 10 (FK package)' for an
+    FK question answered with neither (evals/results/2026-12-19_015559...).
+    """
     hits = mentioned_pins(question, tables)
     if not hits:
         return ""
@@ -169,7 +214,8 @@ def pin_facts(question: str, tables: list[PinTable]) -> str:
     for table in tables:
         rows = by_table.get(id(table))
         if rows:
-            lines = "\n".join(table.describe(r) for r in rows)
+            cols = requested_columns(question, table)
+            lines = "\n".join(_package_line(table, r, cols) if cols else table.describe(r) for r in rows)
             blocks.append(f"From the pin table on [{table.document} p.{table.page}]:\n{lines}")
     return "\n\n".join(blocks)
 
@@ -362,8 +408,12 @@ def check_answer(
     sheets: list[Datasheet],
     tables: list[PinTable],
     ratings: list[Rating] | None = None,
+    question: str = "",
 ) -> CheckResult:
-    """Check pin numbers, values and quotes in an answer against the datasheets."""
+    """Check pin numbers, values and quotes in an answer against the datasheets.
+
+    With the question, a pin number from another package column than the one the
+    question names is a warning too, unless its line names that other package."""
     result = CheckResult()
     pages = {(s.title.lower(), n): _norm(t) for s in sheets for n, t in enumerate(s.pages, start=1)}
     titles = {s.title.lower(): s.title for s in sheets}
@@ -379,9 +429,24 @@ def check_answer(
                 text,
                 flags,
             )
+            cols = requested_columns(question, table) if question else []
+            asked = {int(row.numbers[i]) for i in cols if i < len(row.numbers) and row.numbers[i]}
             for m in claims:
                 claimed = int(m.group(1) or m.group(2))
                 result.checks += 1
+                line = text[text.rfind("\n", 0, m.start()) + 1:].split("\n", 1)[0]
+                if cols and claimed in row.all_numbers and claimed not in asked:
+                    homes = [i for i, n in enumerate(row.numbers) if n and int(n) == claimed]
+                    if not any(_names_package(line, n) for i in homes
+                               for n in _column_names(table.columns[i])):
+                        where = " and ".join(table.columns[i] for i in homes)
+                        wanted = " and ".join(table.columns[i] for i in cols)
+                        result.warnings.append(
+                            f"The answer says {row.name} is pin {claimed}, which is its number on the "
+                            f"{where} package, not on the {wanted} package the question asks about "
+                            f"(pin table on {table.document} p.{table.page})."
+                        )
+                    continue
                 if claimed not in row.all_numbers:
                     where = "; ".join(table.describe(row).split(": ", 1)[1].split(". ")[:1])
                     result.warnings.append(

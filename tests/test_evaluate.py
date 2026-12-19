@@ -222,3 +222,30 @@ def test_repo_temperature_key_accepts_split_rows_and_rejects_wrong_values():
     for bad in ("- -40 °C to 70 °C [ne555.pdf p.4]", "- 10 °C to 70 °C [ne555.pdf p.4]",
                 "- 0 °C to 85 °C [ne555.pdf p.4]"):
         assert scored(bad)["correct_value"] is False, bad
+
+
+def test_rescore_keeps_the_original_and_labels_the_copy(setup):
+    from datasheet_agent.evaluate import rescore
+    pdf, qpath, fake, out = setup
+    _, path = run(qpath, pdf, "llama3.2", fake.url, out, echo=lambda s: None)
+    before = path.read_bytes()
+    # The scorer's key changes: the value question now expects 15 V instead of 20 V.
+    qset = json.loads(qpath.read_text(encoding="utf-8"))
+    qset["questions"][1]["expect"] = [r"(?<![\d.])15\s*V\b"]
+    qpath.write_text(json.dumps(qset), encoding="utf-8")
+
+    result, new = rescore(path, qpath)
+    assert path.read_bytes() == before and new != path and ".rescored-" in new.name
+    assert result["rescored"]["label"].startswith("RESCORED")
+    assert result["rescored"]["verification"] == "not rerun: warnings as saved"
+    assert result["summary"]["correct_value"] == {"passed": 1, "of": 2}
+    assert result["original_summary"]["correct_value"] == {"passed": 2, "of": 2}
+    assert result["questions"][1]["model_answer"] == json.loads(before)["questions"][1]["model_answer"]
+
+    with_pdf, _ = rescore(path, qpath, pdf)
+    assert with_pdf["rescored"]["verification"] == "rerun with current code"
+
+    qset["questions"][0]["question"] = "Something else?"
+    qpath.write_text(json.dumps(qset), encoding="utf-8")
+    with pytest.raises(ValueError, match="changed"):
+        rescore(path, qpath)

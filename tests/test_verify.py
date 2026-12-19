@@ -370,3 +370,59 @@ def test_ollama_answer_with_a_shared_unit_value_passes(ollama, kt7210):
     chat.add_datasheet(kt7210)
     answer = chat.ask("What is the operating temperature range of the KT7210M?")
     assert answer.warnings == [] and answer.checks == 1
+
+
+# --- package asked about (evals: Q5 answered RESET = pin 12 for the FK package) ----------
+
+
+def test_pin_facts_lead_with_the_package_asked_about(tables):
+    fn = pin_facts("On the KT7210M in the FN (LCC) package, which pin number is RESET?", tables)
+    assert "RESET: pin 10 on the FN (LCC) package asked about. Other packages: pin 4 (" in fn
+    d = pin_facts("On the KT7210C in the D (SOIC) package, which pin is RESET?", tables)
+    assert "RESET: pin 4 on the D (SOIC), P (PDIP), DGK (VSSOP), JD (CERDIP) package asked about" in d
+    assert "Other packages: pin 10 (FN (LCC) package)" in d
+    # No package named: every package, as before.
+    plain = pin_facts("Which pin is RESET?", tables)
+    assert "asked about" not in plain and "pin 4 (D (SOIC)" in plain
+
+
+@pytest.mark.parametrize("question", [
+    "What does the RESET pin do?",
+    "Is the RESET input active low? So what pin should I pull up?",  # 'So' is not the SO package
+    "Which pin is DISCH, and do I need a pullup?",                   # 'pullup' is not a P package
+])
+def test_questions_without_a_package(question, tables):
+    from datasheet_agent.verify import requested_columns
+    assert requested_columns(question, tables[0]) == []
+
+
+def test_pin_from_another_package_is_flagged_when_a_package_is_asked(kt7210, tables):
+    q = "On the KT7210M in the FN (LCC) package, which pin number is RESET?"
+    wrong = check_answer("RESET is pin 4 [kt7210.pdf p.3]", [kt7210], tables, question=q).warnings
+    assert len(wrong) == 1 and "not on the FN (LCC) package the question asks about" in wrong[0]
+    for ok in ("RESET is pin 10 [kt7210.pdf p.3]",
+               "RESET is pin 10 [kt7210.pdf p.3]. On the D package, RESET is pin 4."):
+        assert check_answer(ok, [kt7210], tables, question=q).warnings == [], ok
+    # A number that is RESET on no package is still the old warning.
+    assert "gives RESET as" in check_answer("RESET is pin 12", [kt7210], tables, question=q).warnings[0]
+    # Without a package in the question, any package's number passes, as before.
+    assert check_answer("RESET is pin 10", [kt7210], tables, question="Which pin is RESET?").warnings == []
+
+
+def test_ollama_gets_the_package_line_and_checks_against_it(ollama, kt7210):
+    ollama.reply = "Datasheet facts:\n- RESET is pin 4 [kt7210.pdf p.3]"
+    chat = OllamaChat(base_url=ollama.url)
+    chat.add_datasheet(kt7210)
+    answer = chat.ask("On the KT7210M in the FN (LCC) package, which pin number is RESET?")
+    assert "RESET: pin 10 on the FN (LCC) package asked about" in ollama.requests[0]["messages"][-1]["content"]
+    assert len(answer.warnings) == 1 and "FN (LCC)" in answer.warnings[0]
+
+
+# --- prompt example leakage (evals: Q8 copied "RESET is pin 4" into a current question) ----
+
+
+def test_system_prompt_states_no_datasheet_fact_to_copy():
+    import re
+    from datasheet_agent.prompts import LOCAL_SYSTEM_PROMPT
+    assert re.search(r"\bpins?\s*\d", LOCAL_SYSTEM_PROMPT, re.I) is None
+    assert re.search(r"\d\s*(V|mA|°C)\b", LOCAL_SYSTEM_PROMPT) is None
