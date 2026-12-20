@@ -234,7 +234,7 @@ def test_rescore_keeps_the_original_and_labels_the_copy(setup):
     qset["questions"][1]["expect"] = [r"(?<![\d.])15\s*V\b"]
     qpath.write_text(json.dumps(qset), encoding="utf-8")
 
-    result, new = rescore(path, qpath)
+    result, new = rescore(path, qpath, out_dir=out / "rescored")
     assert path.read_bytes() == before and new != path and ".rescored-" in new.name
     assert result["rescored"]["label"].startswith("RESCORED")
     assert result["rescored"]["verification"] == "not rerun: warnings as saved"
@@ -242,13 +242,13 @@ def test_rescore_keeps_the_original_and_labels_the_copy(setup):
     assert result["original_summary"]["correct_value"] == {"passed": 2, "of": 2, "unverified": 0}
     assert result["questions"][1]["model_answer"] == json.loads(before)["questions"][1]["model_answer"]
 
-    with_pdf, _ = rescore(path, qpath, pdf)
+    with_pdf, _ = rescore(path, qpath, pdf, out_dir=out / "rescored")
     assert with_pdf["rescored"]["verification"] == "rerun with current code"
 
     qset["questions"][0]["question"] = "Something else?"
     qpath.write_text(json.dumps(qset), encoding="utf-8")
     with pytest.raises(ValueError, match="changed"):
-        rescore(path, qpath)
+        rescore(path, qpath, out_dir=out / "rescored")
 
 
 # --- found on 5f8dd5f: "RESET pin is pin 4 on the FK (LCCC) package" passed "no wrong claims" ---
@@ -373,3 +373,9 @@ def test_absmax_current_line_without_the_words_absolute_maximum_is_checked():
     assert wrong.results["no_wrong_claims"] is False
     both = "Datasheet facts:\n- Output current max ±225 mA [ne555.pdf p.4]\n- Recommended output current ±200 mA [ne555.pdf p.4]"
     assert score_answer(q, answer(both), "ne555.pdf", NAMES).results["no_wrong_claims"] is True
+
+
+def test_tests_leave_the_real_results_folder_alone():
+    # Fake-server runs are not accuracy results and must never land in evals/results.
+    results = Path(__file__).parents[1] / "evals" / "results"
+    assert not [p.name for p in results.rglob("*kt7210*")]

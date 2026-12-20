@@ -169,7 +169,7 @@ def test_interrupted_run_keeps_finished_answers(fake, qpath, sheet, tmp_path, mo
     assert saved["questions"][1]["model_answer"] == "Datasheet facts:\n- RESET"
     assert saved["summary"]["correct_value"] == {"passed": 1, "of": 1, "unverified": 0}
     # Rescoring leaves unfinished answers unscored.
-    again, _ = rescore(path, qpath)
+    again, _ = rescore(path, qpath, out_dir=tmp_path / "rescored")
     assert again["questions"][1]["scores"]["correct_value"] is None
     assert again["outcomes"] == {"completed": 1, "interrupted": 1}
 
