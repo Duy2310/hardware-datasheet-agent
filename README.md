@@ -169,6 +169,14 @@ Progress is printed every 10 s. The results file is saved after every question a
 on Ctrl-C; timeouts, errors, cut-off and interrupted answers are listed as outcomes
 and are not scored.
 
+Run one evaluation at a time: two runs against the same Ollama change llama3.2's
+answers even at temperature 0 (the overlapping runs of 2026-12-20 22:53 and 22:54
+differed on 8 of 12 questions), so a second run refuses to start until the first ends.
+When an answer pastes the datasheet excerpts under "Datasheet facts" (5 or more
+lines without a page label), the question is asked once more with a short note;
+the first answer and its scores are saved under `first_attempt`, and the summary
+lists the questions that were asked again. The chat does the same.
+
 It first checks that your PDF has the answer key's values on the expected pages,
 then asks each question on its own and scores the answer on five separate criteria:
 

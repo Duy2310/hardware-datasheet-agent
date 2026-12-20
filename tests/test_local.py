@@ -159,3 +159,60 @@ def test_cli_one_question_in_mock_mode(demo_pdf, capsys):
     assert cli.main(["-b", "mock", str(demo_pdf), "-q", "dropout voltage at 800 mA"]) == 0
     out = capsys.readouterr().out
     assert "1.30 V max" in out
+
+
+def test_ollama_asks_again_when_the_answer_pastes_the_excerpts(make_pdf):
+    """Only once, with a note after the question; the first answer is kept."""
+    pdf = make_pdf("dm1117.pdf", ["DM1117 regulator", "Max VIN is 15 V\nDropout 1.1 V"])
+    pasted = "Datasheet facts:\n" + "\n".join(f"Row {i} of the table" for i in range(8))
+    good = "Datasheet facts:\n- Max VIN is 15 V [dm1117.pdf p.2]\nNot verified:\n- Nothing"
+    fake = FakeOllama(reply=lambda body: good if OllamaChat.RETRY_NOTE in body["messages"][-1]["content"]
+                      else pasted)
+    try:
+        chat = OllamaChat(base_url=fake.url)
+        chat.add_datasheet(load_datasheet(pdf))
+        streamed = []
+        a = chat.ask("What is the max VIN?", on_text=streamed.append)
+    finally:
+        fake.close()
+    assert len(fake.requests) == 2
+    assert a.text == good and not a.warnings
+    assert a.first_attempt["text"] == pasted and len(a.first_attempt["warnings"]) == 8
+    assert OllamaChat.RETRY_MESSAGE in "".join(streamed)
+    assert chat.turns[-1] == ("What is the max VIN?", good)
+
+
+def test_ollama_asks_only_once_more(make_pdf):
+    pdf = make_pdf("dm1117.pdf", ["DM1117 regulator", "Max VIN is 15 V"])
+    pasted = "Datasheet facts:\n" + "\n".join(f"Row {i} of the table" for i in range(8))
+    fake = FakeOllama(reply=pasted)
+    try:
+        chat = OllamaChat(base_url=fake.url)
+        chat.add_datasheet(load_datasheet(pdf))
+        a = chat.ask("What is the max VIN?")
+    finally:
+        fake.close()
+    assert len(fake.requests) == 2 and a.text == pasted and a.warnings and a.first_attempt
+
+
+def test_excerpts_lose_section_numbers_only():
+    from datasheet_agent.local import without_section_numbers
+    text = ("4 Pin Configuration and Functions\n1\n3 2 1 20 19\nRESET 4 10 Input Active low\n"
+            "6.3 Recommended Operating Conditions\n5 Specifications\nNE555 0 70\n18 V")
+    assert without_section_numbers(text) == (
+        "Pin Configuration and Functions\n1\n3 2 1 20 19\nRESET 4 10 Input Active low\n"
+        "Recommended Operating Conditions\nSpecifications\nNE555 0 70\n18 V")
+    assert without_section_numbers("(4 Pin Configuration and Functions)\nNC 1, 3") == \
+        "(Pin Configuration and Functions)\nNC 1, 3"
+
+
+def test_the_model_sees_no_section_number_before_the_pin_table(make_pdf):
+    # pin-reset-d: '4 Pin Configuration and Functions' led llama3.2 to paste page 3.
+    from pathlib import Path
+    page3 = (Path(__file__).parent / "data" / "kt7210_page3.txt").read_text(encoding="utf-8")
+    chat = OllamaChat(base_url="http://127.0.0.1:9")
+    chat.add_datasheet(load_datasheet(make_pdf("kt7210.pdf", ["KT7210", "x", page3])))
+    q = "On the KT7210C in the D (SOIC) package, which pin number is RESET?"
+    prompt = chat.build_messages(q, chat.find_passages(q))[-1]["content"]
+    assert "Pin Configuration and Functions" in prompt
+    assert "4 Pin Configuration" not in prompt

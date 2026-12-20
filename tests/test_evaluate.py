@@ -14,9 +14,9 @@ from fake_ollama import FakeOllama
 
 from datasheet_agent.base import Answer
 from datasheet_agent.demo import write_pdf
-from datasheet_agent.evaluate import check_answer_key, main, pin_claims, run, score_answer
+from datasheet_agent.evaluate import RunLock, check_answer_key, main, pin_claims, run, score_answer, summary_lines
 from datasheet_agent.library import DatasheetError
-from datasheet_agent.local import OllamaError
+from datasheet_agent.local import OllamaChat, OllamaError
 
 DATA = Path(__file__).parent / "data"
 PAGES = [
@@ -385,3 +385,42 @@ def test_tests_leave_the_real_results_folder_alone():
     # Fake-server runs are not accuracy results and must never land in evals/results.
     results = Path(__file__).parents[1] / "evals" / "results"
     assert not [p.name for p in results.rglob("*kt7210*")]
+
+
+# --- answers that paste the excerpts; runs that overlap ---------------------------------
+
+PASTED = "Datasheet facts:\n" + "\n".join(PAGES[2].splitlines()[:30]) + "\n\nReasoning:\n- Likely pin 4."
+
+
+def test_run_asks_again_when_an_answer_pastes_the_excerpts(setup):
+    """pin-reset-d in evals/results/2026-12-20_225447: llama3.2 pasted page 3 under
+    "Datasheet facts". The question goes again with a note; both answers are saved
+    and scored, and the summary says it happened."""
+    pdf, qpath, fake, out = setup
+    good = fake.reply
+
+    def reply(body):
+        content = body["messages"][-1]["content"]
+        if "RESET" in content.rsplit("Question:", 1)[1] and OllamaChat.RETRY_NOTE not in content:
+            return PASTED
+        return good(body)
+
+    fake.reply = reply
+    result, _ = run(qpath, pdf, "llama3.2", fake.url, out, echo=lambda s: None)
+    pin = result["questions"][0]
+    assert pin["retried"] is True
+    assert pin["scores"]["correct_value"] is True and pin["scores"]["no_warnings"] is True
+    first = pin["first_attempt"]
+    assert first["text"] == PASTED and first["scores"]["no_warnings"] is False
+    assert [q["retried"] for q in result["questions"]] == [True, False, False]
+    assert len(fake.requests) == 4
+    assert any("Asked again after pasting the excerpts: pin-reset-d" in l for l in summary_lines(result))
+
+
+def test_a_second_run_against_the_same_ollama_is_refused(setup):
+    """Two runs at once change the answers (2026-12-20_225351 and _225447)."""
+    pdf, qpath, fake, out = setup
+    with RunLock(fake.url):
+        with pytest.raises(OllamaError, match="Another evaluation is already running"):
+            run(qpath, pdf, "llama3.2", fake.url, out, echo=lambda s: None)
+    run(qpath, pdf, "llama3.2", fake.url, out, echo=lambda s: None)  # free again afterwards

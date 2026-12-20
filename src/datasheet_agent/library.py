@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import sys
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -82,7 +83,10 @@ def expand_paths(args: list[str]) -> list[Path]:
         elif any(ch in arg for ch in "*?["):
             base = Path(p.anchor) if p.is_absolute() else Path(".")
             pattern = str(p.relative_to(p.anchor)) if p.is_absolute() else arg
-            found.extend(sorted(base.glob(pattern)))
+            # '*.pdf' finds 'B.PDF' on every system, as a folder argument does
+            # (Windows globs ignore case anyway; Linux and macOS would not).
+            kwargs = {"case_sensitive": False} if sys.version_info >= (3, 12) else {}
+            found.extend(sorted(base.glob(pattern, **kwargs)))
         else:
             found.append(p)
     # Keep order, drop duplicates.

@@ -21,6 +21,7 @@ from datasheet_agent.local import MockChat, OllamaChat
 from datasheet_agent.search import passages_of
 from datasheet_agent.verify import (
     check_answer,
+    copied_excerpts,
     find_pin_tables,
     parse_pin_table,
     parse_ratings,
@@ -560,3 +561,24 @@ def test_table_headers_under_a_page_label_count_as_cited(kt7210, tables):
 def test_uncited_lines_under_facts_still_warn(answer, flagged, kt7210, tables):
     warnings = check_answer(answer, [kt7210], tables, parse_ratings(PAGE4, "kt7210.pdf", 4)).warnings
     assert f'Listed as a datasheet fact but no page is cited: "{flagged}"' in warnings
+
+
+# --- answers that paste the excerpts -------------------------------------------------
+
+
+def test_a_pasted_page_counts_as_copied_excerpts(kt7210, tables):
+    # pin-reset-d in evals/results/2026-12-20_225447: page 3 pasted under "Datasheet facts".
+    pasted = "Datasheet facts:\n" + "\n".join(PAGE3.splitlines()[:40]) + "\n\nNot verified:\n- Nothing"
+    q = "On the KT7210C in the D (SOIC) package, which pin number is RESET?"
+    assert copied_excerpts(check_answer(pasted, [kt7210], tables, None, q).warnings)
+
+
+@pytest.mark.parametrize("answer", [
+    # ta-range on 6b73d68: a label with table headers under it, then the cited row.
+    "Datasheet facts:\n[kt7210.pdf p.4]\nMIN MAX UNIT\nTA Operating ambient temperature\n"
+    "KT7210C 0 70 °C [kt7210.pdf p.4]",
+    # Two uncited lines are a slip, not a paste.
+    "Datasheet facts:\n- RESET resets the timer.\n- It is active low.\n- RESET is pin 4 [kt7210.pdf p.3]",
+])
+def test_ordinary_answers_are_not_copied_excerpts(kt7210, tables, answer):
+    assert not copied_excerpts(check_answer(answer, [kt7210], tables).warnings)

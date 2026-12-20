@@ -1,4 +1,5 @@
 import base64
+import sys
 
 import pytest
 
@@ -42,4 +43,6 @@ def test_expand_paths(make_pdf, tmp_path, monkeypatch):
     (tmp_path / "notes.txt").write_text("x")
     assert expand_paths([str(tmp_path)]) == [a, b]
     monkeypatch.chdir(tmp_path)
-    assert [p.name for p in expand_paths(["*.pdf", "a.pdf"])] == ["a.pdf"]
+    # Globs ignore case on every system, as Windows always did (this failed there).
+    if sys.version_info >= (3, 12):
+        assert [p.name for p in expand_paths(["*.pdf", "a.pdf"])] == ["a.pdf", "b.PDF"]

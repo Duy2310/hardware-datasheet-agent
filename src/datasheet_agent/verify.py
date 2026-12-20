@@ -512,6 +512,18 @@ def _section_lines(text: str, name: str) -> list[str]:
     return lines
 
 
+UNCITED_FACT = "Listed as a datasheet fact but no page is cited"
+#: This many uncited lines under "Datasheet facts" means the model pasted excerpt text
+#: instead of answering (pin-reset-d in evals/results/2026-12-20_225447: 48 lines of
+#: raw page 3 text). One or two uncited lines are an ordinary slip, not a paste.
+COPIED_EXCERPT_LINES = 5
+
+
+def copied_excerpts(warnings: list[str]) -> bool:
+    """True if the warnings show the answer pasted excerpts under "Datasheet facts"."""
+    return sum(w.startswith(UNCITED_FACT) for w in warnings) >= COPIED_EXCERPT_LINES
+
+
 @dataclass
 class CheckResult:
     checks: int = 0
@@ -666,7 +678,7 @@ def check_answer(
               and any(f" {_norm(item)} " in f" {page} " for page in header_pages)):
             continue
         else:
-            result.warnings.append(f'Listed as a datasheet fact but no page is cited: "{short}"')
+            result.warnings.append(f'{UNCITED_FACT}: "{short}"')
             header_pages = []
 
     # Each problem once, in order.

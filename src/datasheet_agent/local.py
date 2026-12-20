@@ -25,11 +25,12 @@ import urllib.request
 from .base import Answer, BaseChat, CiteCallback, SourceIndex, TextCallback
 from .library import Datasheet, DatasheetError
 from .prompts import LOCAL_SYSTEM_PROMPT
-from .search import Passage, PassageIndex, matching_lines, passages_of
+from .search import HEADING, Passage, PassageIndex, matching_lines, passages_of
 from .verify import (
     PinTable,
     Rating,
     check_answer,
+    copied_excerpts,
     find_pin_tables,
     find_ratings,
     mentioned_pins,
@@ -334,33 +335,37 @@ class OllamaChat(LocalChat):
 
     # --- asking -----------------------------------------------------------
 
-    def build_messages(self, question: str, passages: list[Passage]) -> list[dict]:
+    #: Added after the question when the first answer pasted the excerpts.
+    RETRY_NOTE = (
+        "Answer the question itself. Do not copy the excerpts: under \"Datasheet facts\" "
+        "give only the few facts that answer the question, one per line, each ending "
+        "with its label in square brackets."
+    )
+    #: Shown between the pasted answer and the new one.
+    RETRY_MESSAGE = "\n\n[That answer copied the datasheet excerpts instead of answering. Asking again.]\n\n"
+
+    def build_messages(self, question: str, passages: list[Passage], retry: bool = False) -> list[dict]:
         messages = [{"role": "system", "content": LOCAL_SYSTEM_PROMPT}]
         for q, a in self.turns[-self.history_turns:]:
             messages += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
-        excerpts = "\n\n".join(f"[{p.label()}]\n{p.text}" for p in passages)
+        excerpts = "\n\n".join(f"[{p.label()}]\n{without_section_numbers(p.text)}" for p in passages)
         facts = self.checked_facts(question)
         checked = f"CHECKED FACTS:\n{facts}\n\n" if facts else ""
+        note = f"\n\n{self.RETRY_NOTE}" if retry else ""
         messages.append({
             "role": "user",
-            "content": f"{checked}Datasheet excerpts:\n\n{excerpts}\n\n---\nQuestion: {question}",
+            "content": f"{checked}Datasheet excerpts:\n\n{excerpts}\n\n---\nQuestion: {question}{note}",
         })
         return messages
 
-    def ask(
-        self,
-        question: str,
-        on_text: TextCallback = lambda s: None,
-        on_cite: CiteCallback = lambda s: None,
-    ) -> Answer:
-        self._require_datasheets()
-        passages = self.find_passages(question)
+    def _generate(self, messages: list[dict], on_text: TextCallback, stats: dict) -> tuple[str, str | None]:
+        """One answer from Ollama: (text, done_reason). Each call has its own deadline."""
         pieces: list[str] = []
         done_reason = None
         started = time.monotonic()
-        stats: dict = {"seconds_to_first_token": None}
+        stats["seconds_to_first_token"] = None
         try:
-            for chunk in self._chat_stream(self.build_messages(question, passages), started):
+            for chunk in self._chat_stream(messages, started):
                 if "_progress" in chunk:
                     self.progress(chunk["_progress"], sum(map(len, pieces)), stats["seconds_to_first_token"])
                     continue
@@ -376,7 +381,30 @@ class OllamaChat(LocalChat):
         except OllamaTimeout as e:
             e.partial, e.stats = "".join(pieces), stats
             raise
-        text = "".join(pieces)
+        return "".join(pieces), done_reason
+
+    def ask(
+        self,
+        question: str,
+        on_text: TextCallback = lambda s: None,
+        on_cite: CiteCallback = lambda s: None,
+    ) -> Answer:
+        self._require_datasheets()
+        passages = self.find_passages(question)
+        stats: dict = {}
+        text, done_reason = self._generate(self.build_messages(question, passages), on_text, stats)
+        result = check_answer(text, self.datasheets, self.pin_tables, self.ratings, question)
+        first_attempt = None
+        if done_reason != "length" and copied_excerpts(result.warnings):
+            # Asking the same prompt again would give the same paste (temperature 0),
+            # so the question goes again with a note; the first answer is kept.
+            first_attempt = {"text": text, "warnings": result.warnings, "checks": result.checks,
+                             "stats": dict(stats)}
+            on_text(self.RETRY_MESSAGE)
+            stats = {}
+            text, done_reason = self._generate(self.build_messages(question, passages, retry=True),
+                                               on_text, stats)
+            result = check_answer(text, self.datasheets, self.pin_tables, self.ratings, question)
         self.turns.append((question, text))
 
         shown = {(p.document, p.page) for p in passages}
@@ -394,7 +422,6 @@ class OllamaChat(LocalChat):
         searched = SourceIndex()
         for p in passages:
             searched.add(p.document, p.page)
-        result = check_answer(text, self.datasheets, self.pin_tables, self.ratings, question)
         return Answer(
             text=text,
             sources=index.sources,
@@ -404,7 +431,31 @@ class OllamaChat(LocalChat):
             warnings=result.warnings,
             checked_facts=self.checked_facts(question),
             stats=stats,
+            first_attempt=first_attempt,
         )
+
+
+def without_section_numbers(text: str) -> str:
+    """Excerpt text for the model, with the numbers taken off section headings.
+
+    Page 3 of the NE555 datasheet starts with '4 Pin Configuration and Functions',
+    and 4 is also RESET's pin number on the D package. Asked for it, llama3.2 began
+    "Datasheet facts:" with "4" and then either went on "is the pin number of RESET"
+    (evals/results/2026-12-20_225351) or copied the heading and the whole page after
+    it (2026-12-20_225447; 2026-12-20_020657 too). The heading's words stay, so the
+    page still reads the same; verification checks against the full page text.
+    """
+    lines = []
+    for line in text.splitlines():
+        inner = line.strip()
+        bracketed = inner.startswith("(") and inner.endswith(")")  # carried-over heading
+        if bracketed:
+            inner = inner[1:-1]
+        if HEADING.match(inner):
+            inner = re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", inner)
+            line = f"({inner})" if bracketed else inner
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def _ollama_stats(chunk: dict) -> dict:

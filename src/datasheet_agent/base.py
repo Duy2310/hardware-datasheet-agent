@@ -40,6 +40,9 @@ class Answer:
     # Ollama: timing and token counts for the answer (seconds_to_first_token,
     # prompt_tokens, output_tokens, ...), to tell slow prompt reading from long output.
     stats: dict = field(default_factory=dict)
+    # Ollama: the first answer, when it pasted excerpts instead of answering and the
+    # question was asked again ({"text": ..., "warnings": [...]}); None otherwise.
+    first_attempt: dict | None = None
 
 
 class SourceIndex:

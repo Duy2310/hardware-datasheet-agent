@@ -39,6 +39,7 @@ import platform
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from dataclasses import dataclass, field
@@ -328,6 +329,65 @@ def select_questions(questions: list[dict], only: list[str] | None) -> list[dict
     return picked
 
 
+class RunLock:
+    """Only one evaluation at a time per Ollama server on this computer.
+
+    Two runs at once change llama3.2's answers even at temperature 0, since Ollama
+    then computes both prompts together: the overlapping runs 2026-12-20_225351 and
+    _225447 (same code, same PDF) gave different answers to 8 of 12 questions, and
+    only the overlapped one pasted raw page text for pin-reset-d. The lock is an OS
+    file lock, so it goes away by itself when a run ends or crashes.
+    """
+
+    def __init__(self, ollama_url: str):
+        key = hashlib.sha256(ollama_url.encode()).hexdigest()[:12]
+        self.path = Path(tempfile.gettempdir()) / f"datasheet-agent-eval-{key}.lock"
+        self.url = ollama_url
+        self._file = None
+
+    def acquire(self) -> None:
+        f = open(self.path, "a+b")
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            raise OllamaError(
+                f"Another evaluation is already running against Ollama at {self.url}. Two runs "
+                "at once change the model's answers, so wait for it to finish (or stop it) "
+                "and start this one again."
+            ) from None
+        self._file = f
+
+    def release(self) -> None:
+        if self._file is None:
+            return
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                self._file.seek(0)
+                msvcrt.locking(self._file.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self._file.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        self._file.close()
+        self._file = None
+
+    def __enter__(self) -> "RunLock":
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.release()
+
+
 def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir: Path,
         echo=print, only: list[str] | None = None, idle_timeout: float = 120,
         deadline: float = 300, num_predict: int = 1024) -> tuple[dict, Path]:
@@ -335,7 +395,16 @@ def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir:
 
     The file is written after every question and on Ctrl-C (then
     EvaluationInterrupted is raised), so a stopped run keeps what it finished.
+    Refuses to start while another run uses the same Ollama server (see RunLock).
     """
+    chat = OllamaChat(model=model, base_url=ollama_url, idle_timeout=idle_timeout,
+                      deadline=deadline, num_predict=num_predict)
+    with RunLock(chat.base_url):
+        return _run(chat, qset_path, pdf, model, out_dir, echo, only)
+
+
+def _run(chat: OllamaChat, qset_path: Path, pdf: Path, model: str, out_dir: Path,
+         echo, only: list[str] | None) -> tuple[dict, Path]:
     qset_bytes = qset_path.read_bytes()
     qset = json.loads(qset_bytes)
     questions = select_questions(qset["questions"], only)
@@ -347,8 +416,6 @@ def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir:
             "revision?):\n  " + "\n  ".join(problems)
         )
 
-    chat = OllamaChat(model=model, base_url=ollama_url, idle_timeout=idle_timeout,
-                      deadline=deadline, num_predict=num_predict)
     note = chat.choose_model()
     if note:  # never score a different model than the one asked for
         raise OllamaError(f"Model {model} isn't downloaded in Ollama (ollama pull {model}).")
@@ -386,6 +453,8 @@ def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir:
             "history": "cleared before each question",
             "system_prompt_sha256": _sha256(LOCAL_SYSTEM_PROMPT.encode()),
             "scored_text": "model answer only, completed answers only; checked facts not scored",
+            "retry": "once, with a note, when an answer pastes the excerpts; the first answer is "
+                     "saved under first_attempt and counted under retried",
         },
         "summary": summarize(records),
         "outcomes": count_outcomes(records),
@@ -434,6 +503,11 @@ def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir:
                                          f"stopped at the {chat.num_predict}-token limit", answer.stats))
             else:
                 score = score_answer(q, answer, sheet.title, names)
+                first = answer.first_attempt
+                if first:  # scored too, so a retry can't hide what the first answer got wrong
+                    first = {**first, "scores": score_answer(
+                        q, Answer(text=first["text"], warnings=first["warnings"], checks=first["checks"]),
+                        sheet.title, names).results}
                 records.append({
                     **record,
                     "outcome": "completed",
@@ -447,8 +521,12 @@ def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir:
                     "stop_reason": answer.stop_reason,
                     "seconds": seconds,
                     "stats": answer.stats,
+                    "retried": first is not None,
+                    **({"first_attempt": first} if first else {}),
                 })
         last = records[-1]
+        if last.get("retried"):
+            echo("    the first answer pasted the excerpts; asked again (first answer saved)")
         if last["outcome"] == "completed":
             echo(f"    {last['seconds']} s  " + "  ".join(
                 f"{LABELS[c]}: {_mark(last['scores'][c])}" for c in CRITERIA if last["scores"][c] is not None))
@@ -577,6 +655,10 @@ def summary_lines(result: dict) -> list[str]:
     lines.append(f"  Run {status}. Outcomes (not accuracy): "
                  + ", ".join(f"{o} {n}" for o, n in outcomes.items())
                  + ". Only completed answers are scored.")
+    retried = [r["id"] for r in result["questions"] if r.get("retried")]
+    if retried:
+        lines.append(f"  Asked again after pasting the excerpts: {', '.join(retried)} "
+                     "(scores are for the second answer; the first is saved under first_attempt)")
     for c in CRITERIA:
         s = result["summary"][c]
         before = result.get("original_summary", {}).get(c)
