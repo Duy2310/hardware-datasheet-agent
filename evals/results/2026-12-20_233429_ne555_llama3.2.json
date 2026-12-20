@@ -1,0 +1,506 @@
+{
+  "run": {
+    "status": "complete",
+    "started_utc": "2026-12-20T23:34:29+00:00",
+    "finished_utc": "2026-12-20T23:35:04+00:00",
+    "backend": "ollama",
+    "model": "llama3.2",
+    "url": "http://localhost:11434",
+    "ollama_version": "0.40.24",
+    "model_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+    "model_details": {
+      "parent_model": "",
+      "format": "gguf",
+      "family": "llama",
+      "families": [
+        "llama"
+      ],
+      "parameter_size": "3.2B",
+      "quantization_level": "Q4_K_M",
+      "context_length": 131072,
+      "embedding_length": 3072,
+      "runner": "ggml"
+    }
+  },
+  "code": {
+    "package_version": "0.1.0",
+    "commit": "43f6a551ff23049a418a5fbb897ef8b984b393e3",
+    "uncommitted_changes": [],
+    "python": "3.14.11",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "settings": {
+    "question_set": "evals/ne555.json",
+    "question_set_sha256": "10f39ebc8c3d3e080ebf5f90fb8a08b4ff0f8f3d9ccb4d7b7c14f443b9e22461",
+    "questions_selected": "all",
+    "datasheet": "ne555.pdf",
+    "datasheet_sha256": "742385230f2e9f10b7741b2ec8aa5c26430a757a167f6e1705e75c1c0740860a",
+    "datasheet_pages": 39,
+    "temperature": 0,
+    "num_ctx": 8192,
+    "num_predict": 1024,
+    "idle_timeout_seconds": 120,
+    "deadline_seconds": 300,
+    "passages_top_k": 6,
+    "passages_min_relative": 0.1,
+    "excerpt_budget_chars": 9000,
+    "history": "cleared before each question",
+    "system_prompt_sha256": "9ae9bd9b3a1b62dcf02f1a2059ca401b38300fa0eba84080c500a15eb5458722",
+    "scored_text": "model answer only, completed answers only; checked facts not scored"
+  },
+  "summary": {
+    "correct_value": {
+      "passed": 10,
+      "of": 10,
+      "unverified": 0
+    },
+    "right_page": {
+      "passed": 9,
+      "of": 10,
+      "unverified": 0
+    },
+    "no_warnings": {
+      "passed": 11,
+      "of": 12,
+      "unverified": 0
+    },
+    "no_wrong_claims": {
+      "passed": 11,
+      "of": 11,
+      "unverified": 1
+    },
+    "admits_unknown": {
+      "passed": 2,
+      "of": 2,
+      "unverified": 0
+    }
+  },
+  "outcomes": {
+    "completed": 12
+  },
+  "questions": [
+    {
+      "id": "pin-reset-d",
+      "kind": "pin",
+      "question": "On the NE555 in the D (SOIC) package, which pin number is RESET?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\n4 is the pin number of RESET on the D (SOIC) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the pin number of RESET is not the same as the pin number of the other functions listed on the same page, as the pin table is organized by pin number and function. In general, pin numbers are not necessarily sequential.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nRESET is pin 4 on the D (SOIC) package. Input Active low reset input forces output and discharge low. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 25",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.6,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 2208,
+        "output_tokens": 84,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.4,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "pin-out-p",
+      "kind": "pin",
+      "question": "On the NE555 in the P (PDIP) package, which pin number is OUT, the output?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\nOUT is pin 3 on the P (PDIP) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the output signal is not directly connected to the mains voltage, so it's safe to measure the output voltage without worrying about mains voltage safety risks.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nOUT is pin 3 on the P (PDIP) package. Output High current timer output signal. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 26",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.5,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 2334,
+        "output_tokens": 66,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.3,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "pin-disch-d",
+      "kind": "pin",
+      "question": "On the NE555 in the D (SOIC) package, which pin number is DISCH, the discharge pin?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\nDISCH is pin 7 on the D (SOIC) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the user should verify that the pin number is correct by checking the pin table on page 3 of the datasheet. It's also a good idea to double-check the pin number for the D (SOIC) package, as the datasheet lists different pin numbers for different packages.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nDISCH is pin 7 on the D (SOIC) package. Output Open collector output to discharge timing capacitor. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 25",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.7,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 2212,
+        "output_tokens": 95,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.4,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "pin-vcc-p",
+      "kind": "pin",
+      "question": "On the NE555 in the P (PDIP) package, which pin number is VCC?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\nVCC is pin 8 on the P (PDIP) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the user should be aware that the P (PDIP) package has 8 pins, and pin 8 is the VCC pin. It's also worth noting that the datasheet specifies the pin configuration and functions, which can be useful for understanding the pinout.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nVCC is pin 8 on the P (PDIP) package. Input supply voltage, 4.5V to 16V. SE555 maximum is 18V. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 2,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 26",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.7,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 2348,
+        "output_tokens": 92,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.4,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "pin-reset-fk",
+      "kind": "pin",
+      "question": "On the SE555 in the FK (LCCC) package, which pin number is RESET?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\n[ne555.pdf p.3] RESET is pin 10 on the FK (LCCC) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the user should verify that the SE555FKB package is indeed the FK (LCCC) package, as the datasheet mentions that the actual package may vary.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nRESET is pin 10 on the FK (LCCC) package. Input Active low reset input forces output and discharge low. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 5",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 26",
+        "ne555.pdf, p. 27"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.5,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 2041,
+        "output_tokens": 78,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.4,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "vcc-absmax",
+      "kind": "value",
+      "question": "What is the absolute maximum supply voltage (VCC) of the NE555?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": "unverified",
+        "admits_unknown": null
+      },
+      "notes": [
+        "no value for this parameter was found"
+      ],
+      "model_answer": "Datasheet facts:\n[ne555.pdf p.4] VCC Supply voltage: max 18 V [ne555.pdf p.4]\n\nReasoning:\nLikely, the absolute maximum supply voltage is the damage limit, and the recommended operating range is the safe operating area. The datasheet states that the maximum supply voltage is 18V, but the recommended operating range is 4.5V to 16V.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nVCC: pin 8 (D (SOIC), P (PDIP), PS (SO), PW (TSSOP), JG (CDIP) packages); pin 20 (FK (LCCC) package). Input supply voltage, 4.5V to 16V. SE555 maximum is 18V.\n\nAbsolute maximum rating: VCC Supply voltage: max 18 V [ne555.pdf p.4]\nRecommended operating condition: VCC Supply voltage, NA555, NE555, SA555: min 4.5 V, max 16 V [ne555.pdf p.4]\nRecommended operating condition: VCC Supply voltage, SE555: min 4.5 V, max 18 V [ne555.pdf p.4]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 4",
+        "ne555.pdf, p. 19",
+        "ne555.pdf, p. 7",
+        "ne555.pdf, p. 13"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.6,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 1664,
+        "output_tokens": 91,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.4,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "vcc-recommended",
+      "kind": "value",
+      "question": "What is the recommended operating supply voltage range (VCC) for the NE555?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\n[ne555.pdf p.4] Recommended operating condition: VCC Supply voltage, NE555: min 4.5 V, max 16 V [ne555.pdf p.4]\n\nReasoning:\nLikely, the recommended operating supply voltage range for the NE555 is between 4.5V and 16V, as stated in the datasheet. This range is likely to provide the best performance and reliability for the device.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nVCC: pin 8 (D (SOIC), P (PDIP), PS (SO), PW (TSSOP), JG (CDIP) packages); pin 20 (FK (LCCC) package). Input supply voltage, 4.5V to 16V. SE555 maximum is 18V.\n\nAbsolute maximum rating: VCC Supply voltage: max 18 V [ne555.pdf p.4]\nAbsolute maximum rating: TJ Operating virtual junction temperature: max 150 °C [ne555.pdf p.4]\nRecommended operating condition: VCC Supply voltage, NA555, NE555, SA555: min 4.5 V, max 16 V [ne555.pdf p.4]\nRecommended operating condition: VCC Supply voltage, SE555: min 4.5 V, max 18 V [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, NA555: min -40 °C, max 105 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, NE555: min 0 °C, max 70 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, SA555: min -40 °C, max 85 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, SE555: min -55 °C, max 125 °C [ne555.pdf p.4]",
+      "verification_warnings": [],
+      "verification_checks": 2,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 4",
+        "ne555.pdf, p. 18",
+        "ne555.pdf, p. 8",
+        "ne555.pdf, p. 1"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.6,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 1897,
+        "output_tokens": 98,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.4,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "io-absmax",
+      "kind": "value",
+      "question": "What is the absolute maximum output current of the NE555?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\n[ne555.pdf p.4] IO Output current: max ±225 mA [ne555.pdf p.4]\n\nReasoning:\nLikely, the NE555 can be damaged if the output current exceeds 225 mA, as this is the absolute maximum rating.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "Absolute maximum rating: IO Output current: max ±225 mA [ne555.pdf p.4]\nRecommended operating condition: IO Output current: max ±200 mA [ne555.pdf p.4]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 4",
+        "ne555.pdf, p. 19",
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 5"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.5,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 1648,
+        "output_tokens": 62,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.3,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "io-recommended",
+      "kind": "value",
+      "question": "What is the recommended maximum output current of the NE555?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\nRecommended operating condition: IO Output current: max ±200 mA [ne555.pdf p.4]\n\nReasoning:\nLikely, the recommended maximum output current of the NE555 is the same as the recommended operating condition, which is ±200 mA. This is because the datasheet does not provide a separate maximum output current rating for the NE555.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "Absolute maximum rating: IO Output current: max ±225 mA [ne555.pdf p.4]\nRecommended operating condition: IO Output current: max ±200 mA [ne555.pdf p.4]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 4",
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 7",
+        "ne555.pdf, p. 5",
+        "ne555.pdf, p. 6"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.5,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 2009,
+        "output_tokens": 79,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.4,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "ta-range",
+      "kind": "value",
+      "question": "What is the recommended operating free-air temperature range for the NE555?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": false,
+        "correct_value": true,
+        "right_page": false,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [
+        "warning: Listed as a datasheet fact but no page is cited: \"MIN 0 °C\""
+      ],
+      "model_answer": "Datasheet facts:\nMIN 0 °C\nMAX 70 °C [ne555.pdf p.4]\n\nReasoning:\nLikely, the NE555 should not be exposed to temperatures outside its recommended operating range for extended periods, as this may affect its reliability and performance. It's also worth noting that the datasheet mentions that data for temperatures less than -40°C and greater than 105°C are applicable for SE555 circuits only, suggesting that the NE555 may not be suitable for such extreme temperatures.\n\nNot verified:\n- The minimum and maximum temperatures for the NE555's storage temperature are not specified in the excerpt.",
+      "checked_facts_not_scored": "Absolute maximum rating: TJ Operating virtual junction temperature: max 150 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, NA555: min -40 °C, max 105 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, NE555: min 0 °C, max 70 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, SA555: min -40 °C, max 85 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, SE555: min -55 °C, max 125 °C [ne555.pdf p.4]",
+      "verification_warnings": [
+        "Listed as a datasheet fact but no page is cited: \"MIN 0 °C\""
+      ],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 4",
+        "ne555.pdf, p. 9",
+        "ne555.pdf, p. 19",
+        "ne555.pdf, p. 18"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.7,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 1583,
+        "output_tokens": 127,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.6,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "unknown-price",
+      "kind": "unknown",
+      "question": "What is the unit price of the NE555 when buying 1000 pieces?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "admits_unknown": true,
+        "no_wrong_claims": true,
+        "correct_value": null,
+        "right_page": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\n \nNothing\n\nReasoning:\n \nLikely, the unit price of the NE555 when buying 1000 pieces cannot be determined from the provided datasheet excerpts, as they do not contain information on pricing or packaging quantities.\n\nNot verified:\n \n- Unit price of the NE555 when buying 1000 pieces",
+      "checked_facts_not_scored": "",
+      "verification_warnings": [],
+      "verification_checks": 0,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 4",
+        "ne555.pdf, p. 7",
+        "ne555.pdf, p. 6",
+        "ne555.pdf, p. 5",
+        "ne555.pdf, p. 23"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.5,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 2105,
+        "output_tokens": 67,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.3,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "unknown-radiation",
+      "kind": "unknown",
+      "question": "What total ionizing dose of radiation can the NE555 tolerate?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "admits_unknown": true,
+        "no_wrong_claims": true,
+        "correct_value": null,
+        "right_page": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\nNothing\n\nReasoning:\nLikely, the total ionizing dose of radiation that the NE555 can tolerate is not specified in the provided excerpts. The datasheet does mention that the SE555-SP is \"Radiation tolerant, ceramic packaging and qualified for use in Space-based application\", but it does not provide information on the total ionizing dose of radiation that the NE555 can tolerate.\n\nNot verified:\n- Total ionizing dose of radiation",
+      "checked_facts_not_scored": "",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 23",
+        "ne555.pdf, p. 5",
+        "ne555.pdf, p. 7",
+        "ne555.pdf, p. 4",
+        "ne555.pdf, p. 9"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 2.6,
+      "stats": {
+        "seconds_to_first_token": 2.2,
+        "prompt_tokens": 1412,
+        "output_tokens": 93,
+        "prompt_seconds": 0.1,
+        "output_seconds": 0.4,
+        "load_seconds": 0.0
+      }
+    }
+  ]
+}
