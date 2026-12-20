@@ -484,7 +484,7 @@ def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None,
     The answers are not changed and no model is asked. With the PDF, verification
     runs again with the current code too; without it, the saved warnings are kept.
     Writes '<name>.rescored-<commit>-<verification-rerun|warnings-as-saved>.json'
-    to out_dir (default: a 'rescored' folder beside the original) and never
+    to out_dir (default: evals/results/rescored/) and never
     touches the original.
     """
     original_bytes = result_path.read_bytes()
@@ -539,7 +539,7 @@ def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None,
         "original_summary": original["summary"],
         "questions": records,
     }
-    out_dir = out_dir or result_path.parent / "rescored"
+    out_dir = out_dir or DEFAULT_OUT / "rescored"
     out_dir.mkdir(parents=True, exist_ok=True)
     how = "verification-rerun" if sheet else "warnings-as-saved"
     out = out_dir / f"{result_path.stem.split('.rescored')[0]}.rescored-{code['commit'][:7]}-{how}.json"
