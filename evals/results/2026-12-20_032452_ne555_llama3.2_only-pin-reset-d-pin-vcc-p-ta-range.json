@@ -1,0 +1,200 @@
+{
+  "run": {
+    "status": "complete",
+    "started_utc": "2026-12-20T03:24:52+00:00",
+    "finished_utc": "2026-12-20T03:27:39+00:00",
+    "backend": "ollama",
+    "model": "llama3.2",
+    "url": "http://localhost:11434",
+    "ollama_version": "0.40.24",
+    "model_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+    "model_details": {
+      "parent_model": "",
+      "format": "gguf",
+      "family": "llama",
+      "families": [
+        "llama"
+      ],
+      "parameter_size": "3.2B",
+      "quantization_level": "Q4_K_M",
+      "context_length": 131072,
+      "embedding_length": 3072,
+      "runner": "ggml"
+    }
+  },
+  "code": {
+    "package_version": "0.1.0",
+    "commit": "d298b7bed64fd71898912ee26327325621d3319f",
+    "uncommitted_changes": [
+      "?? page3.txt",
+      "?? pages4-5.txt"
+    ],
+    "python": "3.15.2",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "settings": {
+    "question_set": "evals/ne555.json",
+    "question_set_sha256": "10f39ebc8c3d3e080ebf5f90fb8a08b4ff0f8f3d9ccb4d7b7c14f443b9e22461",
+    "questions_selected": [
+      "pin-reset-d",
+      "pin-vcc-p",
+      "ta-range"
+    ],
+    "datasheet": "ne555.pdf",
+    "datasheet_sha256": "742385230f2e9f10b7741b2ec8aa5c26430a757a167f6e1705e75c1c0740860a",
+    "datasheet_pages": 39,
+    "temperature": 0,
+    "num_ctx": 8192,
+    "num_predict": 1024,
+    "idle_timeout_seconds": 120,
+    "deadline_seconds": 300,
+    "passages_top_k": 6,
+    "passages_min_relative": 0.1,
+    "excerpt_budget_chars": 9000,
+    "history": "cleared before each question",
+    "system_prompt_sha256": "9ae9bd9b3a1b62dcf02f1a2059ca401b38300fa0eba84080c500a15eb5458722",
+    "scored_text": "model answer only, completed answers only; checked facts not scored"
+  },
+  "summary": {
+    "correct_value": {
+      "passed": 3,
+      "of": 3,
+      "unverified": 0
+    },
+    "right_page": {
+      "passed": 3,
+      "of": 3,
+      "unverified": 0
+    },
+    "no_warnings": {
+      "passed": 2,
+      "of": 3,
+      "unverified": 0
+    },
+    "no_wrong_claims": {
+      "passed": 3,
+      "of": 3,
+      "unverified": 0
+    },
+    "admits_unknown": {
+      "passed": 0,
+      "of": 0,
+      "unverified": 0
+    }
+  },
+  "outcomes": {
+    "completed": 3
+  },
+  "questions": [
+    {
+      "id": "pin-reset-d",
+      "kind": "pin",
+      "question": "On the NE555 in the D (SOIC) package, which pin number is RESET?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\n[ne555.pdf p.3] RESET is pin 4 on the D (SOIC) package [ne555.pdf p.3].\n\nReasoning:\nLikely, the pin number for the RESET input on the NE555 in the D (SOIC) package is 4, as stated in the pin table on page 3 of the datasheet.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nRESET is pin 4 on the D (SOIC) package [ne555.pdf p.3]. Input Active low reset input forces output and discharge low.",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 25",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 67.6,
+      "stats": {
+        "seconds_to_first_token": 56.3,
+        "prompt_tokens": 2207,
+        "output_tokens": 82,
+        "prompt_seconds": 49.4,
+        "output_seconds": 11.2,
+        "load_seconds": 4.8
+      }
+    },
+    {
+      "id": "pin-vcc-p",
+      "kind": "pin",
+      "question": "On the NE555 in the P (PDIP) package, which pin number is VCC?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\nVCC is pin 8 on the P (PDIP) package [ne555.pdf p.3].\n\nReasoning:\nLikely, the user should be aware that the P (PDIP) package has 8 pins, and pin 8 is the VCC pin, as stated in the pin table [ne555.pdf p.3].\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nVCC is pin 8 on the P (PDIP) package [ne555.pdf p.3]. Input supply voltage, 4.5V to 16V. SE555 maximum is 18V.",
+      "verification_warnings": [],
+      "verification_checks": 2,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 26",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 57.3,
+      "stats": {
+        "seconds_to_first_token": 46.0,
+        "prompt_tokens": 2347,
+        "output_tokens": 79,
+        "prompt_seconds": 43.8,
+        "output_seconds": 11.3,
+        "load_seconds": 0.0
+      }
+    },
+    {
+      "id": "ta-range",
+      "kind": "value",
+      "question": "What is the recommended operating free-air temperature range for the NE555?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": false,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [
+        "warning: Listed as a datasheet fact but no page is cited: \"MIN MAX UNIT\"",
+        "warning: Listed as a datasheet fact but no page is cited: \"TA Operating free-air temperature\""
+      ],
+      "model_answer": "Datasheet facts:\n[ne555.pdf p.4]\nMIN MAX UNIT\nTA Operating free-air temperature\nNE555 0 70 °C [ne555.pdf p.4]\n\nReasoning:\nLikely, the NE555 should not be operated outside the recommended temperature range to ensure proper functionality and reliability. The datasheet states that operation outside the recommended conditions may affect device reliability, functionality, performance, and shorten the device lifetime.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "Absolute maximum rating: TJ Operating virtual junction temperature: max 150 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, NA555: min -40 °C, max 105 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, NE555: min 0 °C, max 70 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, SA555: min -40 °C, max 85 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, SE555: min -55 °C, max 125 °C [ne555.pdf p.4]",
+      "verification_warnings": [
+        "Listed as a datasheet fact but no page is cited: \"MIN MAX UNIT\"",
+        "Listed as a datasheet fact but no page is cited: \"TA Operating free-air temperature\""
+      ],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 4",
+        "ne555.pdf, p. 9",
+        "ne555.pdf, p. 19",
+        "ne555.pdf, p. 18"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 37.9,
+      "stats": {
+        "seconds_to_first_token": 26.5,
+        "prompt_tokens": 1583,
+        "output_tokens": 93,
+        "prompt_seconds": 24.3,
+        "output_seconds": 11.3,
+        "load_seconds": 0.0
+      }
+    }
+  ]
+}
