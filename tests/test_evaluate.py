@@ -272,3 +272,27 @@ def test_other_package_number_in_a_line_about_that_package_is_fine():
                     "- RESET is pin 4 in the D package [kt7210.pdf p.3]")
     assert r == {"no_warnings": True, "correct_value": True, "right_page": True,
                  "no_wrong_claims": True, "admits_unknown": None}
+
+
+# --- c8096a3: right answers in forms the scorer missed -------------------------------
+
+
+def test_pin_number_before_a_package_list_is_scored():
+    vcc = {"id": "pin-vcc-p", "kind": "pin", "page": 3, "pin": "VCC", "expect_pin": "8",
+           "other_package_pins": ["20"], "question": "On the KT7210C in the P (PDIP) package, which pin number is VCC?"}
+    r = score(vcc, "Datasheet facts:\npin 8 on the D (SOIC), P (PDIP), DGK (VSSOP), JD (CERDIP) package is VCC [kt7210.pdf p.3]")
+    assert r["correct_value"] and r["right_page"] and r["no_wrong_claims"]
+    wrong = score(vcc, "Datasheet facts:\npin 7 on the P (PDIP) package is VCC [kt7210.pdf p.3]")
+    assert wrong["correct_value"] is False and wrong["no_wrong_claims"] is False
+    # Another pin's name in between still isn't a VCC claim.
+    assert pin_claims("pin 4 on the D package is RESET, not VCC", "VCC", NAMES) == set()
+
+
+def test_repo_temperature_key_accepts_a_table_row():
+    qset = json.loads((Path(__file__).parents[1] / "evals" / "ne555.json").read_text(encoding="utf-8"))
+    q = next(x for x in qset["questions"] if x["id"] == "ta-range")
+    ok = score_answer(q, answer("Datasheet facts:\nNE555 0 70 °C [ne555.pdf p.4]"), "ne555.pdf", NAMES).results
+    assert ok["correct_value"] and ok["right_page"]
+    for bad in ("NE555 0 85 °C [ne555.pdf p.4]", "NE555 10 70 °C [ne555.pdf p.4]", "SA555 -40 70 °C [ne555.pdf p.4]"):
+        r = score_answer(q, answer("Datasheet facts:\n" + bad), "ne555.pdf", NAMES).results
+        assert r["correct_value"] is False, bad

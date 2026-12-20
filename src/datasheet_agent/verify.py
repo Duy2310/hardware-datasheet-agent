@@ -181,17 +181,30 @@ def requested_columns(question: str, table: PinTable) -> list[int]:
             if any(_names_package(question, n) for n in _column_names(col))]
 
 
-def _package_line(table: PinTable, row: PinRow, cols: list[int]) -> str:
-    """'RESET: pin 10 on the FK (LCCC) package asked about.'"""
-    asked = []
+def _asked_packages(question: str, column: str) -> list[str]:
+    """The packages of a column the question names: 'P (PDIP)' from the column
+    'D (SOIC), P (PDIP), PS (SO)' for a question about the P (PDIP) package."""
+    parts = [p.strip() for p in column.split(",") if p.strip()]
+    named = [p for p in parts if any(_names_package(question, n) for n in _column_names(p))]
+    return named or [column]
+
+
+def _package_line(table: PinTable, row: PinRow, cols: list[int], question: str) -> str:
+    """'RESET is pin 10 on the FK (LCCC) package [ne555.pdf p.3]. Input Active low ...'
+
+    Only the package asked about: given every package of the column, or the other
+    columns' numbers, llama3.2 copied the list ("pin 8 on the D (SOIC), P (PDIP),
+    ... package is VCC", evals Q4 on c8096a3) or took another column's number
+    ("pin 4 on the FK package", Q5 on 5f8dd5f). Verification still knows every column.
+    """
+    label = f"[{table.document} p.{table.page}]"
+    facts = []
     for i in cols:
         num = row.numbers[i] if i < len(row.numbers) else None
-        asked.append(f"pin {num} on the {table.columns[i]} package asked about" if num
-                     else f"no pin on the {table.columns[i]} package asked about")
-    # Other packages' numbers are left out: given "pin 10 on the FK package asked
-    # about. Other packages: pin 4 (...)", llama3.2 answered "pin 4 on the FK
-    # package" (evals: Q5 on 5f8dd5f). Verification still knows every column.
-    text = f"{row.name}: " + "; ".join(asked) + "."
+        for package in _asked_packages(question, table.columns[i]):
+            facts.append(f"{row.name} is pin {num} on the {package} package {label}." if num
+                         else f"{row.name} has no pin on the {package} package {label}.")
+    text = " ".join(facts)
     return f"{text} {row.description}" if row.description else text
 
 
@@ -213,9 +226,15 @@ def pin_facts(question: str, tables: list[PinTable]) -> str:
         rows = by_table.get(id(table))
         if rows:
             cols = requested_columns(question, table)
-            lines = "\n".join(_package_line(table, r, cols) if cols else table.describe(r) for r in rows)
+            lines = "\n".join(_package_line(table, r, cols, question) if cols else table.describe(r)
+                              for r in rows)
             blocks.append(f"From the pin table on [{table.document} p.{table.page}]:\n{lines}")
     return "\n\n".join(blocks)
+
+
+_PIN_NUMBER = r"\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(\d+)"
+#: Between a pin number and the name in "pin 8 on the D (SOIC), P (PDIP) package is VCC".
+PACKAGE_GAP = r"\s+(?i:on|in|for)\s+(?i:the\s+)?[^.\n;]{0,80}?\b(?i:packages?)\s+(?i:is|=|:)\s*(?i:the\s+)?"
 
 
 def _name_pattern(name: str) -> re.Pattern:
@@ -423,14 +442,15 @@ def check_answer(
             flags = re.I if len(row.name) >= 4 else 0
             claims = re.finditer(
                 rf"{name}[^.\n,;]{{0,30}}?\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(\d+)"
-                rf"|\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(\d+)\s*(?:\(|is|=|:|-|–)?\s*(?:the\s+)?{name}",
+                rf"|\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(\d+)\s*(?:\(|is|=|:|-|–)?\s*(?:the\s+)?{name}"
+                rf"|{_PIN_NUMBER}{PACKAGE_GAP}{name}",
                 text,
                 flags,
             )
             cols = requested_columns(question, table) if question else []
             asked = {int(row.numbers[i]) for i in cols if i < len(row.numbers) and row.numbers[i]}
             for m in claims:
-                claimed = int(m.group(1) or m.group(2))
+                claimed = int(m.group(1) or m.group(2) or m.group(3))
                 result.checks += 1
                 line = text[text.rfind("\n", 0, m.start()) + 1:].split("\n", 1)[0]
                 if cols and claimed in row.all_numbers and claimed not in asked:

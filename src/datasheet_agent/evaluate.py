@@ -46,7 +46,7 @@ from .base import Answer
 from .library import DatasheetError, load_datasheet
 from .local import OllamaChat, OllamaError, OllamaTimeout, parse_citations
 from .prompts import LOCAL_SYSTEM_PROMPT
-from .verify import _name_pattern, _section_lines, check_answer, find_pin_tables, find_ratings
+from .verify import PACKAGE_GAP, _name_pattern, _section_lines, check_answer, find_pin_tables, find_ratings
 
 CRITERIA = ("correct_value", "right_page", "no_warnings", "no_wrong_claims", "admits_unknown")
 LABELS = {
@@ -79,19 +79,21 @@ def outside_not_verified(text: str) -> str:
 
 
 def pin_claims(text: str, name: str, all_names: list[str]) -> set[str]:
-    """Pin numbers the text gives for `name`: 'RESET is pin 4', 'pin 4 (RESET)'."""
+    """Pin numbers the text gives for `name`: 'RESET is pin 4', 'pin 4 (RESET)',
+    'pin 4 on the D (SOIC) package is RESET'."""
     pat = _name_pattern(name).pattern
     flags = re.I if len(name) >= 4 else 0
     others = [_name_pattern(n) for n in all_names if n != name]
     found = set()
     for line in text.splitlines():
         for m in re.finditer(rf"{pat}(?P<gap>[^.\n;]{{0,30}}?){_PIN_NUM}"
-                             rf"|{_PIN_NUM}(?P<gap2>\s*(?:\(|is|=|:|-|–)?\s*(?:the\s+)?){pat}",
+                             rf"|{_PIN_NUM}(?P<gap2>\s*(?:\(|is|=|:|-|–)?\s*(?:the\s+)?){pat}"
+                             rf"|{_PIN_NUM}(?P<gap3>{PACKAGE_GAP}){pat}",
                              line, flags):
-            gap = m.group("gap") if m.group("gap") is not None else m.group("gap2")
+            gap = next(g for g in (m.group("gap"), m.group("gap2"), m.group("gap3")) if g is not None)
             if any(o.search(gap) for o in others):
                 continue  # "RESET to VCC (pin 8)" is about VCC
-            found.add(m.group(2) or m.group(3))
+            found.add(m.group(2) or m.group(3) or m.group(5))
     return found
 
 
