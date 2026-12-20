@@ -29,7 +29,7 @@
     {"id": "io-absmax", "kind": "value", "page": 4,
      "question": "What is the absolute maximum output current of the NE555?",
      "expect": ["(?<![\\d.])225\\s*mA\\b"], "anchors": ["Output current ±225 mA"],
-     "claims": [{"line_has": ["absolute maximum", "current"], "line_lacks": ["recommend"], "unit": "mA", "allowed": ["225"]}]},
+     "claims": [{"line_has": ["current"], "line_lacks": ["recommend"], "unit": "mA", "allowed": ["225"]}]},
     {"id": "io-recommended", "kind": "value", "page": 4,
      "question": "What is the recommended maximum output current of the NE555?",
      "expect": ["(?<![\\d.])200\\s*mA\\b"], "anchors": ["Output current ±200 mA"],

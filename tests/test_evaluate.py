@@ -362,3 +362,14 @@ def test_wrong_temperature_ranges(facts):
     r = score_answer(repo_question("ta-range"), answer("Datasheet facts:\n" + facts), "ne555.pdf", NAMES).results
     assert r["correct_value"] is False or r["no_wrong_claims"] is False, facts
     assert r["no_wrong_claims"] is False, facts
+
+
+def test_absmax_current_line_without_the_words_absolute_maximum_is_checked():
+    # llama3.2 on c8096a3: "IO Output current: max ±225 mA [ne555.pdf p.4]" was never checked.
+    q = repo_question("io-absmax")
+    ok = score_answer(q, answer("Datasheet facts:\nIO Output current: max ±225 mA [ne555.pdf p.4]"), "ne555.pdf", NAMES)
+    assert ok.results["no_wrong_claims"] is True
+    wrong = score_answer(q, answer("Datasheet facts:\nIO Output current: max ±250 mA [ne555.pdf p.4]"), "ne555.pdf", NAMES)
+    assert wrong.results["no_wrong_claims"] is False
+    both = "Datasheet facts:\n- Output current max ±225 mA [ne555.pdf p.4]\n- Recommended output current ±200 mA [ne555.pdf p.4]"
+    assert score_answer(q, answer(both), "ne555.pdf", NAMES).results["no_wrong_claims"] is True
