@@ -95,6 +95,20 @@ def pin_claims(text: str, name: str, all_names: list[str]) -> set[str]:
     return found
 
 
+_PACKAGE = re.compile(r"(?<![\w/])([A-Z]{1,4})\s*\(([A-Za-z0-9-]+)\)|(?<![\w/])([A-Z]{1,4})\s+packages?\b")
+
+
+def asked_package(question: str) -> set[str]:
+    """Package names a question asks about: 'in the FK (LCCC) package' -> {'FK', 'LCCC'}."""
+    return {n for m in _PACKAGE.finditer(question) for n in m.groups() if n}
+
+
+def names_other_package(line: str, asked: set[str]) -> bool:
+    """True if the line names a package other than the one asked about."""
+    return any(m.group(1) or m.group(3) for m in _PACKAGE.finditer(line)
+               if not ({m.group(1), m.group(2), m.group(3)} & asked))
+
+
 def cites_page(line: str, document: str, page: int) -> bool:
     return any(start <= page <= end for _, start, end in parse_citations(line, [document]))
 
@@ -137,6 +151,14 @@ def score_answer(q: dict, answer: Answer, document: str, pin_names: list[str]) -
         s.results["correct_value"] = bool(good_lines)
         s.results["right_page"] = any(cites_page(l, document, q["page"]) for l in good_lines)
         wrong = pin_claims(claims, name, pin_names) - allowed
+        asked = asked_package(q["question"])
+        if asked:
+            # Another package's number is only right in a line about that other
+            # package; "RESET is pin 4 on the FK package" is wrong (evals: Q5, 5f8dd5f).
+            for line in claims.splitlines():
+                for n in pin_claims(line, name, pin_names) & set(q.get("other_package_pins", [])):
+                    if not names_other_package(line, asked):
+                        wrong.add(n)
         s.results["no_wrong_claims"] = not wrong
         s.notes += [f"wrong claim: {name} is pin {n}" for n in sorted(wrong)]
         s.results["admits_unknown"] = None

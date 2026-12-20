@@ -182,18 +182,16 @@ def requested_columns(question: str, table: PinTable) -> list[int]:
 
 
 def _package_line(table: PinTable, row: PinRow, cols: list[int]) -> str:
-    """'RESET: pin 10 on the FK (LCCC) package asked about. Other packages: pin 4 (...).'"""
+    """'RESET: pin 10 on the FK (LCCC) package asked about.'"""
     asked = []
     for i in cols:
         num = row.numbers[i] if i < len(row.numbers) else None
         asked.append(f"pin {num} on the {table.columns[i]} package asked about" if num
                      else f"no pin on the {table.columns[i]} package asked about")
-    others = [f"pin {num} ({col} package{'s' if ',' in col else ''})"
-              for i, (num, col) in enumerate(zip(row.numbers, table.columns))
-              if num and i not in cols]
+    # Other packages' numbers are left out: given "pin 10 on the FK package asked
+    # about. Other packages: pin 4 (...)", llama3.2 answered "pin 4 on the FK
+    # package" (evals: Q5 on 5f8dd5f). Verification still knows every column.
     text = f"{row.name}: " + "; ".join(asked) + "."
-    if others:
-        text += " Other packages: " + "; ".join(others) + "."
     return f"{text} {row.description}" if row.description else text
 
 

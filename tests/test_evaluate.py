@@ -249,3 +249,26 @@ def test_rescore_keeps_the_original_and_labels_the_copy(setup):
     qpath.write_text(json.dumps(qset), encoding="utf-8")
     with pytest.raises(ValueError, match="changed"):
         rescore(path, qpath)
+
+
+# --- found on 5f8dd5f: "RESET pin is pin 4 on the FK (LCCC) package" passed "no wrong claims" ---
+
+FN_Q = {"id": "pin-reset-fn", "kind": "pin", "page": 3, "pin": "RESET", "expect_pin": "10",
+        "other_package_pins": ["4"], "question": "On the KT7210M in the FN (LCC) package, which pin number is RESET?"}
+
+
+def test_other_package_number_given_for_the_asked_package_is_a_wrong_claim():
+    # The shape of llama3.2's answer, on the fictional part.
+    r = score(FN_Q, "Datasheet facts:\n[kt7210.pdf p.3] RESET pin is pin 4 on the FN (LCC) package.\n"
+                    "[kt7210.pdf p.3] Other packages: pin 4 (D (SOIC), P (PDIP) packages).")
+    assert r["correct_value"] is False and r["no_wrong_claims"] is False
+    # Unqualified, in answer to an FN question, it is wrong too.
+    assert score(FN_Q, "Datasheet facts:\n- RESET is pin 4 [kt7210.pdf p.3]")["no_wrong_claims"] is False
+
+
+def test_other_package_number_in_a_line_about_that_package_is_fine():
+    r = score(FN_Q, "Datasheet facts:\n- RESET is pin 10 on the FN (LCC) package [kt7210.pdf p.3]\n"
+                    "- On the D (SOIC) package RESET is pin 4 [kt7210.pdf p.3]\n"
+                    "- RESET is pin 4 in the D package [kt7210.pdf p.3]")
+    assert r == {"no_warnings": True, "correct_value": True, "right_page": True,
+                 "no_wrong_claims": True, "admits_unknown": None}

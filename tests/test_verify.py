@@ -377,10 +377,12 @@ def test_ollama_answer_with_a_shared_unit_value_passes(ollama, kt7210):
 
 def test_pin_facts_lead_with_the_package_asked_about(tables):
     fn = pin_facts("On the KT7210M in the FN (LCC) package, which pin number is RESET?", tables)
-    assert "RESET: pin 10 on the FN (LCC) package asked about. Other packages: pin 4 (" in fn
+    assert "RESET: pin 10 on the FN (LCC) package asked about." in fn
+    # The other packages' numbers are not offered: llama3.2 copied "pin 4" from them.
+    assert "pin 4" not in fn
     d = pin_facts("On the KT7210C in the D (SOIC) package, which pin is RESET?", tables)
     assert "RESET: pin 4 on the D (SOIC), P (PDIP), DGK (VSSOP), JD (CERDIP) package asked about" in d
-    assert "Other packages: pin 10 (FN (LCC) package)" in d
+    assert "pin 10" not in d
     # No package named: every package, as before.
     plain = pin_facts("Which pin is RESET?", tables)
     assert "asked about" not in plain and "pin 4 (D (SOIC)" in plain
