@@ -630,16 +630,37 @@ def check_answer(
             result.warnings.append(f'The quote "{short}" is not in the datasheet text.')
 
     # 4. The format: every line under "Datasheet facts" needs a page label, and
-    #    the model's own reasoning doesn't belong there.
+    #    the model's own reasoning doesn't belong there. Small models sometimes put
+    #    a label on a line of its own and copy table header rows under it
+    #    ('[ne555.pdf p.4]' / 'MIN MAX UNIT' / 'TA Operating free-air temperature').
+    #    A line right after such a label (or after another header) counts as cited
+    #    when it has no number and appears word for word on the labeled page, since
+    #    it then claims nothing that could be wrong. Anything else still needs a label.
+    header_pages: list[str] = []
     for line in _section_lines(text, "datasheet facts"):
         item = line.lstrip("-*• ").strip()
         if not item or item.lower().rstrip(".") in ("nothing", "none", "n/a"):
+            header_pages = []
             continue
         short = item if len(item) <= 70 else item[:67] + "..."
+        cited = _LABEL.search(item) or re.search(r"\[\s*(?:p|pp|page)\.?\s*\d+", item, re.I)
+        if cited and not _LABEL.sub("", item).strip(" .,;:"):
+            header_pages = [pages[(m.group(1).strip().lower(), p)]
+                            for m in _LABEL.finditer(item)
+                            for p in range(int(m.group(2)), int(m.group(3) or m.group(2)) + 1)
+                            if (m.group(1).strip().lower(), p) in pages]
+            continue
         if re.match(r"(likely|in general|probably|i think|it is recommended)\b", item, re.I):
             result.warnings.append(f'Reasoning was listed as a datasheet fact: "{short}"')
-        elif not _LABEL.search(item) and not re.search(r"\[\s*(?:p|pp|page)\.?\s*\d+", item, re.I):
+            header_pages = []
+        elif cited:
+            header_pages = []
+        elif (header_pages and not re.search(r"\d", item)
+              and any(f" {_norm(item)} " in f" {page} " for page in header_pages)):
+            continue
+        else:
             result.warnings.append(f'Listed as a datasheet fact but no page is cited: "{short}"')
+            header_pages = []
 
     # Each problem once, in order.
     result.warnings = list(dict.fromkeys(result.warnings))

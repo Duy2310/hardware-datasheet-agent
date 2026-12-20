@@ -512,10 +512,27 @@ def test_nothing_checkable_is_zero_checks(kt7210, tables):
     assert result.checks == 0 and result.warnings == []
 
 
-def test_raw_table_headers_under_facts_still_warn(kt7210, tables):
+def test_table_headers_under_a_page_label_count_as_cited(kt7210, tables):
+    # llama3.2 wrote this for the NE555 temperature range (Q10): the label on a line
+    # of its own, then the table's header rows. The headers claim nothing.
     answer = "Datasheet facts:\n[kt7210.pdf p.4]\nMIN MAX UNIT\nTA Operating ambient temperature\nKT7210C 0 70 °C [kt7210.pdf p.4]"
+    result = check_answer(answer, [kt7210], tables, parse_ratings(PAGE4, "kt7210.pdf", 4))
+    assert result.warnings == []
+    assert result.checks >= 1
+
+
+@pytest.mark.parametrize("answer, flagged", [
+    # No page label before the headers.
+    ("Datasheet facts:\nMIN MAX UNIT\nKT7210C 0 70 °C [kt7210.pdf p.4]", "MIN MAX UNIT"),
+    # Under a label, but not text from that page.
+    ("Datasheet facts:\n[kt7210.pdf p.4]\nThe reset input overrides all other inputs.", "The reset input overrides all other inputs."),
+    # Under a label, but it has a number, so it is a claim and needs its own label.
+    ("Datasheet facts:\n[kt7210.pdf p.4]\nTA Operating ambient temperature 0 70", "TA Operating ambient temperature 0 70"),
+    # The label only covers lines straight after it, not lines after a cited fact.
+    ("Datasheet facts:\n[kt7210.pdf p.4]\nKT7210C 0 70 °C [kt7210.pdf p.4]\nMIN MAX UNIT", "MIN MAX UNIT"),
+    # A label for another page doesn't cover this page's headers.
+    ("Datasheet facts:\n[kt7210.pdf p.3]\nTA Operating ambient temperature", "TA Operating ambient temperature"),
+])
+def test_uncited_lines_under_facts_still_warn(answer, flagged, kt7210, tables):
     warnings = check_answer(answer, [kt7210], tables, parse_ratings(PAGE4, "kt7210.pdf", 4)).warnings
-    assert warnings == [
-        'Listed as a datasheet fact but no page is cited: "MIN MAX UNIT"',
-        'Listed as a datasheet fact but no page is cited: "TA Operating ambient temperature"',
-    ]
+    assert f'Listed as a datasheet fact but no page is cited: "{flagged}"' in warnings
