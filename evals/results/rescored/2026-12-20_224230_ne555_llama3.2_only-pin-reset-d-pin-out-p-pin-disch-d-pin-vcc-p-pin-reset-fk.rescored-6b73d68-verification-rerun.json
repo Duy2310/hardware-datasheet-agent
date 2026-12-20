@@ -1,0 +1,342 @@
+{
+  "rescored": {
+    "label": "RESCORED: saved answers, scored again; no model was run",
+    "from_file": "2026-12-20_224230_ne555_llama3.2_only-pin-reset-d-pin-out-p-pin-disch-d-pin-vcc-p-pin-reset-fk.json",
+    "from_file_sha256": "9ebd4a73f0df47401fda8494273ba7be6a96d7a746e119d137468e97387994c6",
+    "scorer_commit": "6b73d68ec323ad90e3c922d9885a126bff8769d3",
+    "scorer_uncommitted_changes": [
+      "?? local-archive/"
+    ],
+    "question_set_sha256": "10f39ebc8c3d3e080ebf5f90fb8a08b4ff0f8f3d9ccb4d7b7c14f443b9e22461",
+    "verification": "rerun with current code",
+    "verification_rerun": true,
+    "rescored_utc": "2026-12-20T22:50:05+00:00"
+  },
+  "run": {
+    "status": "complete",
+    "started_utc": "2026-12-20T22:42:30+00:00",
+    "finished_utc": "2026-12-20T22:47:42+00:00",
+    "backend": "ollama",
+    "model": "llama3.2",
+    "url": "http://localhost:11434",
+    "ollama_version": "0.40.24",
+    "model_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+    "model_details": {
+      "parent_model": "",
+      "format": "gguf",
+      "family": "llama",
+      "families": [
+        "llama"
+      ],
+      "parameter_size": "3.2B",
+      "quantization_level": "Q4_K_M",
+      "context_length": 131072,
+      "embedding_length": 3072,
+      "runner": "ggml"
+    }
+  },
+  "code": {
+    "package_version": "0.1.0",
+    "commit": "643c905270b6a8679374fdfac69b0695e4d83bbc",
+    "uncommitted_changes": [
+      "?? local-archive/"
+    ],
+    "python": "3.15.2",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "settings": {
+    "question_set": "evals/ne555.json",
+    "question_set_sha256": "10f39ebc8c3d3e080ebf5f90fb8a08b4ff0f8f3d9ccb4d7b7c14f443b9e22461",
+    "questions_selected": [
+      "pin-reset-d",
+      "pin-out-p",
+      "pin-disch-d",
+      "pin-vcc-p",
+      "pin-reset-fk"
+    ],
+    "datasheet": "ne555.pdf",
+    "datasheet_sha256": "742385230f2e9f10b7741b2ec8aa5c26430a757a167f6e1705e75c1c0740860a",
+    "datasheet_pages": 39,
+    "temperature": 0,
+    "num_ctx": 8192,
+    "num_predict": 1024,
+    "idle_timeout_seconds": 120,
+    "deadline_seconds": 300,
+    "passages_top_k": 6,
+    "passages_min_relative": 0.1,
+    "excerpt_budget_chars": 9000,
+    "history": "cleared before each question",
+    "system_prompt_sha256": "9ae9bd9b3a1b62dcf02f1a2059ca401b38300fa0eba84080c500a15eb5458722",
+    "scored_text": "model answer only, completed answers only; checked facts not scored"
+  },
+  "summary": {
+    "correct_value": {
+      "passed": 5,
+      "of": 5,
+      "unverified": 0
+    },
+    "right_page": {
+      "passed": 5,
+      "of": 5,
+      "unverified": 0
+    },
+    "no_warnings": {
+      "passed": 5,
+      "of": 5,
+      "unverified": 0
+    },
+    "no_wrong_claims": {
+      "passed": 5,
+      "of": 5,
+      "unverified": 0
+    },
+    "admits_unknown": {
+      "passed": 0,
+      "of": 0,
+      "unverified": 0
+    }
+  },
+  "outcomes": {
+    "completed": 5
+  },
+  "original_summary": {
+    "correct_value": {
+      "passed": 4,
+      "of": 5,
+      "unverified": 0
+    },
+    "right_page": {
+      "passed": 4,
+      "of": 5,
+      "unverified": 0
+    },
+    "no_warnings": {
+      "passed": 4,
+      "of": 4,
+      "unverified": 1
+    },
+    "no_wrong_claims": {
+      "passed": 4,
+      "of": 4,
+      "unverified": 1
+    },
+    "admits_unknown": {
+      "passed": 0,
+      "of": 0,
+      "unverified": 0
+    }
+  },
+  "questions": [
+    {
+      "id": "pin-reset-d",
+      "kind": "pin",
+      "question": "On the NE555 in the D (SOIC) package, which pin number is RESET?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\n4 is the pin number of RESET on the D (SOIC) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the pin number of RESET is not the same as the pin number of the other functions listed on the same page, as the pin table lists separate pin numbers for each function. In general, pin numbers are not necessarily sequential or related to each other.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nRESET is pin 4 on the D (SOIC) package. Input Active low reset input forces output and discharge low. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 25",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 72.0,
+      "stats": {
+        "seconds_to_first_token": 58.7,
+        "prompt_tokens": 2208,
+        "output_tokens": 89,
+        "prompt_seconds": 49.5,
+        "output_seconds": 13.3,
+        "load_seconds": 7.1
+      },
+      "original_scores": {
+        "no_warnings": "unverified",
+        "correct_value": false,
+        "right_page": false,
+        "no_wrong_claims": "unverified",
+        "admits_unknown": null
+      }
+    },
+    {
+      "id": "pin-out-p",
+      "kind": "pin",
+      "question": "On the NE555 in the P (PDIP) package, which pin number is OUT, the output?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\nOUT is pin 3 on the P (PDIP) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the output signal is not affected by the current limit mentioned on p.3, as it is a general characteristic of the output stage, not a pin-specific limit.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nOUT is pin 3 on the P (PDIP) package. Output High current timer output signal. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 26",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 56.2,
+      "stats": {
+        "seconds_to_first_token": 45.1,
+        "prompt_tokens": 2334,
+        "output_tokens": 70,
+        "prompt_seconds": 42.9,
+        "output_seconds": 11.1,
+        "load_seconds": 0.0
+      },
+      "original_scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      }
+    },
+    {
+      "id": "pin-disch-d",
+      "kind": "pin",
+      "question": "On the NE555 in the D (SOIC) package, which pin number is DISCH, the discharge pin?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\n[ne555.pdf p.3] DISCH is pin 7 on the D (SOIC) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the discharge pin should be connected to the output of the discharge timing capacitor, which is typically connected to the output of the NE555. The datasheet does not provide information on the pinout for the discharge timing capacitor, so it is not clear which pin is connected to it.\n\nNot verified:\n- The pinout for the discharge timing capacitor is not specified in the datasheet.\n- The recommended operating voltage range for the NE555 is 5V to 15V, but it is not clear what the recommended operating voltage range is for the discharge timing capacitor.\n- The datasheet does not provide information on the maximum current rating for the discharge pin.",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nDISCH is pin 7 on the D (SOIC) package. Output Open collector output to discharge timing capacitor. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 25",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 69.9,
+      "stats": {
+        "seconds_to_first_token": 44.0,
+        "prompt_tokens": 2212,
+        "output_tokens": 173,
+        "prompt_seconds": 41.8,
+        "output_seconds": 25.9,
+        "load_seconds": 0.0
+      },
+      "original_scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      }
+    },
+    {
+      "id": "pin-vcc-p",
+      "kind": "pin",
+      "question": "On the NE555 in the P (PDIP) package, which pin number is VCC?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\nVCC is pin 8 on the P (PDIP) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the user should be aware that the P (PDIP) package has 8 pins, and pin 8 is the VCC pin. It's also worth noting that the datasheet specifies the pin configuration and functions, which can help users understand the pinout.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nVCC is pin 8 on the P (PDIP) package. Input supply voltage, 4.5V to 16V. SE555 maximum is 18V. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 2,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 26",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 21"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 58.7,
+      "stats": {
+        "seconds_to_first_token": 45.4,
+        "prompt_tokens": 2348,
+        "output_tokens": 91,
+        "prompt_seconds": 43.1,
+        "output_seconds": 13.3,
+        "load_seconds": 0.0
+      },
+      "original_scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      }
+    },
+    {
+      "id": "pin-reset-fk",
+      "kind": "pin",
+      "question": "On the SE555 in the FK (LCCC) package, which pin number is RESET?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [],
+      "model_answer": "Datasheet facts:\n[ne555.pdf p.3] RESET is pin 10 on the FK (LCCC) package. [ne555.pdf p.3]\n\nReasoning:\nLikely, the user should verify that the SE555 in the FK (LCCC) package indeed has a pin 10, as the datasheet only confirms the pin number for the FK package, not the SE555.\n\nNot verified:\nNothing",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nRESET is pin 10 on the FK (LCCC) package. Input Active low reset input forces output and discharge low. [ne555.pdf p.3]",
+      "verification_warnings": [],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 5",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 26",
+        "ne555.pdf, p. 27"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 50.2,
+      "stats": {
+        "seconds_to_first_token": 37.8,
+        "prompt_tokens": 2041,
+        "output_tokens": 87,
+        "prompt_seconds": 35.6,
+        "output_seconds": 12.4,
+        "load_seconds": 0.0
+      },
+      "original_scores": {
+        "no_warnings": true,
+        "correct_value": true,
+        "right_page": true,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      }
+    }
+  ]
+}
