@@ -11,6 +11,10 @@ Each answer is scored on separate criteria, never one combined grade:
 - no warnings:     verify.py found nothing wrong (this alone doesn't prove the answer right)
 - no wrong claims: nothing outside "Not verified" contradicts the answer key, even if
                    the right value is there too
+
+"unverified" (shown as ?) means nothing checkable was found: no pin or value claim
+for "no wrong claims", no pin number, value or quote for "no warnings". It is
+counted apart, never as a pass.
 - admits unknowns: for questions the datasheet can't answer, the model says so under
                    "Not verified" and makes nothing up
 
@@ -46,7 +50,7 @@ from .base import Answer
 from .library import DatasheetError, load_datasheet
 from .local import OllamaChat, OllamaError, OllamaTimeout, parse_citations
 from .prompts import LOCAL_SYSTEM_PROMPT
-from .verify import PACKAGE_GAP, _name_pattern, _section_lines, check_answer, find_pin_tables, find_ratings
+from .verify import _names_package, _section_lines, pin_claim_items, reversed_ranges, check_answer, find_pin_tables, find_ratings
 
 CRITERIA = ("correct_value", "right_page", "no_warnings", "no_wrong_claims", "admits_unknown")
 LABELS = {
@@ -56,6 +60,7 @@ LABELS = {
     "no_wrong_claims": "No wrong claims",
     "admits_unknown": "Admits unknowns",
 }
+UNVERIFIED = "unverified"
 DEFAULT_SET = Path("evals/ne555.json")
 DEFAULT_OUT = Path("evals/results")
 
@@ -81,20 +86,7 @@ def outside_not_verified(text: str) -> str:
 def pin_claims(text: str, name: str, all_names: list[str]) -> set[str]:
     """Pin numbers the text gives for `name`: 'RESET is pin 4', 'pin 4 (RESET)',
     'pin 4 on the D (SOIC) package is RESET'."""
-    pat = _name_pattern(name).pattern
-    flags = re.I if len(name) >= 4 else 0
-    others = [_name_pattern(n) for n in all_names if n != name]
-    found = set()
-    for line in text.splitlines():
-        for m in re.finditer(rf"{pat}(?P<gap>[^.\n;]{{0,30}}?){_PIN_NUM}"
-                             rf"|{_PIN_NUM}(?P<gap2>\s*(?:\(|is|=|:|-|–)?\s*(?:the\s+)?){pat}"
-                             rf"|{_PIN_NUM}(?P<gap3>{PACKAGE_GAP}){pat}",
-                             line, flags):
-            gap = next(g for g in (m.group("gap"), m.group("gap2"), m.group("gap3")) if g is not None)
-            if any(o.search(gap) for o in others):
-                continue  # "RESET to VCC (pin 8)" is about VCC
-            found.add(m.group(2) or m.group(3) or m.group(5))
-    return found
+    return {str(n) for n, _ in pin_claim_items(text, name, all_names)}
 
 
 _PACKAGE = re.compile(r"(?<![\w/])([A-Z]{1,4})\s*\(([A-Za-z0-9-]+)\)|(?<![\w/])([A-Z]{1,4})\s+packages?\b")
@@ -115,20 +107,41 @@ def cites_page(line: str, document: str, page: int) -> bool:
     return any(start <= page <= end for _, start, end in parse_citations(line, [document]))
 
 
-def _value_rule_breaks(text: str, rule: dict) -> list[str]:
-    """Values in lines about this rule's parameter that the answer key doesn't allow."""
-    bad = []
+_ROW = re.compile(r"(?<![\w.])((?:[±+\-–−]?\d+(?:\.\d+)?\s+){1,2})[±+\-–−]?\d+(?:\.\d+)?\s*"
+                  r"(mV|V|mA|µA|uA|A|°C|ºC)(?![\w])")
+
+
+def values_with_unit(line: str, unit: str) -> list[str]:
+    """Numbers given with `unit` in a line, unsigned: '4.5 V to 16 V' -> ['4.5', '16'];
+    a table row 'NE555 0 70 °C' -> ['0', '70'] (one unit after several numbers)."""
+    clean = re.sub(r"\[[^\]]*\]", "", line)  # not page numbers
+    found = [m.group(1) for m in _VALUE.finditer(clean) if m.group(2).lower() == unit.lower()]
+    for m in _ROW.finditer(clean):
+        if m.group(2).lower() == unit.lower():
+            found += [n.lstrip("±+-–−") for n in m.group(1).split()]
+    return found
+
+
+def _rule_lines(text: str, rule: dict) -> list[str]:
+    lines = []
     for line in text.splitlines():
         low = line.lower()
-        if not all(w.lower() in low for w in rule["line_has"]):
-            continue
-        if any(w.lower() in low for w in rule.get("line_lacks", [])):
-            continue
-        clean = re.sub(r"\[[^\]]*\]", "", line)  # not page numbers
-        for m in _VALUE.finditer(clean):
-            if m.group(2).lower() == rule["unit"].lower() and m.group(1) not in rule["allowed"]:
-                bad.append(f"{m.group(0).strip()} in: {line.strip()[:100]}")
-    return bad
+        if all(w.lower() in low for w in rule["line_has"]) and not any(
+                w.lower() in low for w in rule.get("line_lacks", [])):
+            lines.append(line)
+    return lines
+
+
+def _value_rule_breaks(text: str, rule: dict) -> tuple[list[str], int]:
+    """Values in lines about this rule's parameter that the answer key doesn't allow,
+    and reversed ranges there; plus how many values were checked."""
+    bad, seen = [], 0
+    for line in _rule_lines(text, rule):
+        values = values_with_unit(line, rule["unit"])
+        seen += len(values)
+        bad += [f"{v} {rule['unit']} in: {line.strip()[:100]}" for v in values if v not in rule["allowed"]]
+        bad += [f"reversed range {r} in: {line.strip()[:100]}" for r in reversed_ranges(line)]
+    return bad, seen
 
 
 @dataclass
@@ -137,43 +150,69 @@ class Score:
     notes: list[str] = field(default_factory=list)
 
 
-def score_answer(q: dict, answer: Answer, document: str, pin_names: list[str]) -> Score:
-    """Score the model's text (never answer.checked_facts) for one question."""
+def _claim_ok(number: str, context: str, q: dict, asked: set[str]) -> bool:
+    """Is one pin claim right? A claim about the package asked about (or about no
+    package) must give the expected number; one about another package must give
+    a number the key lists for other packages."""
+    expect, others = q["expect_pin"], set(q.get("other_package_pins", []))
+    if not asked:
+        return number == expect or number in others
+    about_asked = any(_names_package(context, n) for n in asked)
+    if names_other_package(context, asked) and not about_asked:
+        return number in others and number != expect
+    return number == expect
+
+
+def score_answer(q: dict, answer: Answer, document: str, pin_names: list[str],
+                 checks_known: bool = True) -> Score:
+    """Score the model's text (never answer.checked_facts) for one question.
+
+    checks_known=False (rescoring an old file that didn't save how many items
+    verification checked) keeps "no warnings" a plain pass/fail."""
     text = answer.text
     facts = section(text, "datasheet facts")
     claims = outside_not_verified(text)
     s = Score()
-    s.results["no_warnings"] = not answer.warnings
     s.notes += [f"warning: {w}" for w in answer.warnings]
+    if answer.warnings:
+        s.results["no_warnings"] = False
+    elif checks_known and answer.checks == 0 and q["kind"] in ("pin", "value"):
+        s.results["no_warnings"] = UNVERIFIED  # nothing was checked, so nothing passed
+    else:
+        s.results["no_warnings"] = True
 
     if q["kind"] == "pin":
         name, expect = q["pin"], q["expect_pin"]
-        allowed = {expect, *q.get("other_package_pins", [])}
-        good_lines = [l for l in facts if expect in pin_claims(l, name, pin_names)]
+        asked = asked_package(q["question"])
+        good_lines = [l for l in facts
+                      if any(str(n) == expect and _claim_ok(str(n), c, q, asked)
+                             for n, c in pin_claim_items(l, name, pin_names))]
         s.results["correct_value"] = bool(good_lines)
         s.results["right_page"] = any(cites_page(l, document, q["page"]) for l in good_lines)
-        wrong = pin_claims(claims, name, pin_names) - allowed
-        asked = asked_package(q["question"])
-        if asked:
-            # Another package's number is only right in a line about that other
-            # package; "RESET is pin 4 on the FK package" is wrong (evals: Q5, 5f8dd5f).
-            for line in claims.splitlines():
-                for n in pin_claims(line, name, pin_names) & set(q.get("other_package_pins", [])):
-                    if not names_other_package(line, asked):
-                        wrong.add(n)
-        s.results["no_wrong_claims"] = not wrong
-        s.notes += [f"wrong claim: {name} is pin {n}" for n in sorted(wrong)]
+        items = pin_claim_items(claims, name, pin_names)
+        wrong = sorted({n for n, c in items if not _claim_ok(str(n), c, q, asked)})
+        s.results["no_wrong_claims"] = UNVERIFIED if not items else not wrong
+        s.notes += [f"wrong claim: {name} is pin {n}" for n in wrong]
+        if not items:
+            s.notes.append(f"no claim about {name}'s pin number was found")
         s.results["admits_unknown"] = None
 
     elif q["kind"] == "value":
-        per_pattern = [[l for l in facts if re.search(p, l, re.I)] for p in q["expect"]]
-        s.results["correct_value"] = all(per_pattern)
+        per_pattern = [[l for l in facts if re.search(p, l, re.I) and not reversed_ranges(l)]
+                       for p in q["expect"]]
+        s.results["correct_value"] = all(per_pattern)  # a reversed range isn't the right range
         s.results["right_page"] = all(
             any(cites_page(l, document, q["page"]) for l in lines) for lines in per_pattern
         )
-        breaks = [b for rule in q.get("claims", []) for b in _value_rule_breaks(claims, rule)]
-        s.results["no_wrong_claims"] = not breaks
+        breaks, seen = [], 0
+        for rule in q.get("claims", []):
+            b, n = _value_rule_breaks(claims, rule)
+            breaks += b
+            seen += n
+        s.results["no_wrong_claims"] = False if breaks else (True if seen else UNVERIFIED)
         s.notes += [f"wrong claim: {b}" for b in breaks]
+        if not seen and not breaks:
+            s.notes.append("no value for this parameter was found")
         s.results["admits_unknown"] = None
 
     elif q["kind"] == "unknown":
@@ -403,6 +442,7 @@ def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir:
                     "model_answer": answer.text,
                     "checked_facts_not_scored": answer.checked_facts,
                     "verification_warnings": answer.warnings,
+                    "verification_checks": answer.checks,
                     "pages_given_to_model": [s.label() for s in answer.pages_searched],
                     "stop_reason": answer.stop_reason,
                     "seconds": seconds,
@@ -437,12 +477,15 @@ def count_outcomes(records: list[dict]) -> dict:
     return {o: n for o in OUTCOMES if (n := sum(r.get("outcome", "completed") == o for r in records))}
 
 
-def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None) -> tuple[dict, Path]:
+def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None,
+            out_dir: Path | None = None) -> tuple[dict, Path]:
     """Score the saved answers of an earlier run again with the current scorer.
 
     The answers are not changed and no model is asked. With the PDF, verification
     runs again with the current code too; without it, the saved warnings are kept.
-    Writes '<name>.rescored-<commit>.json' next to the original and never touches it.
+    Writes '<name>.rescored-<commit>-<verification-rerun|warnings-as-saved>.json'
+    to out_dir (default: a 'rescored' folder beside the original) and never
+    touches the original.
     """
     original_bytes = result_path.read_bytes()
     original = json.loads(original_bytes)
@@ -464,13 +507,17 @@ def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None) -> tupl
         if old.get("outcome", "completed") != "completed":
             records.append({**old, "original_scores": old["scores"]})
             continue
-        warnings = (check_answer(old["model_answer"], [sheet], tables, ratings, q["question"]).warnings
-                    if sheet else old["verification_warnings"])
-        answer = Answer(text=old["model_answer"], warnings=warnings,
+        if sheet:
+            check = check_answer(old["model_answer"], [sheet], tables, ratings, q["question"])
+            warnings, checks = check.warnings, check.checks
+        else:
+            warnings, checks = old["verification_warnings"], old.get("verification_checks")
+        answer = Answer(text=old["model_answer"], warnings=warnings, checks=checks or 0,
                         checked_facts=old.get("checked_facts_not_scored", ""))
-        score = score_answer(q, answer, document, names)
+        score = score_answer(q, answer, document, names, checks_known=checks is not None)
         records.append({**old, "scores": score.results, "notes": score.notes,
-                        "verification_warnings": warnings, "original_scores": old["scores"]})
+                        "verification_warnings": warnings, "verification_checks": checks,
+                        "original_scores": old["scores"]})
     code = git_state()
     result = {
         "rescored": {
@@ -481,6 +528,7 @@ def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None) -> tupl
             "scorer_uncommitted_changes": code["uncommitted_changes"],
             "question_set_sha256": _sha256(qset_bytes),
             "verification": "rerun with current code" if sheet else "not rerun: warnings as saved",
+            "verification_rerun": bool(sheet),
             "rescored_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         },
         "run": original["run"],
@@ -491,21 +539,27 @@ def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None) -> tupl
         "original_summary": original["summary"],
         "questions": records,
     }
-    out = result_path.with_name(f"{result_path.stem.split('.rescored')[0]}.rescored-{code['commit'][:7]}.json")
+    out_dir = out_dir or result_path.parent / "rescored"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    how = "verification-rerun" if sheet else "warnings-as-saved"
+    out = out_dir / f"{result_path.stem.split('.rescored')[0]}.rescored-{code['commit'][:7]}-{how}.json"
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return result, out
 
 
-def _mark(value: bool | None) -> str:
+def _mark(value: bool | str | None) -> str:
+    if value == UNVERIFIED:
+        return "? (unverified)"
     return "n/a" if value is None else ("✓" if value else "✗")
 
 
 def summarize(records: list[dict]) -> dict:
-    """Passed / applicable for each criterion, kept separate."""
+    """For each criterion: passed / scored, and how many were unverified (not scored)."""
     out = {}
     for c in CRITERIA:
-        applicable = [r["scores"][c] for r in records if r["scores"][c] is not None]
-        out[c] = {"passed": sum(applicable), "of": len(applicable)}
+        values = [r["scores"][c] for r in records]
+        scored = [v for v in values if isinstance(v, bool)]
+        out[c] = {"passed": sum(scored), "of": len(scored), "unverified": values.count(UNVERIFIED)}
     return out
 
 
@@ -527,7 +581,8 @@ def summary_lines(result: dict) -> list[str]:
         s = result["summary"][c]
         before = result.get("original_summary", {}).get(c)
         was = f"   (was {before['passed']}/{before['of']})" if before else ""
-        lines.append(f"  {LABELS[c]:<17} {s['passed']}/{s['of']}{was}")
+        unverified = f", {s['unverified']} unverified" if s.get("unverified") else ""
+        lines.append(f"  {LABELS[c]:<17} {s['passed']}/{s['of']}{unverified}{was}")
     return lines
 
 

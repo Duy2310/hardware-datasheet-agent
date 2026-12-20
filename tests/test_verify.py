@@ -442,3 +442,80 @@ def test_pin_number_before_a_package_list_is_checked(kt7210, tables):
     assert result.checks == 1 and result.warnings == []
     wrong = check_answer("pin 7 on the D (SOIC) package is VCC [kt7210.pdf p.3]", [kt7210], tables)
     assert len(wrong.warnings) == 1 and "VCC is pin 7" in wrong.warnings[0]
+
+
+# --- wrong packages, variants, reversed ranges, unrelated numbers: must still warn -----
+
+
+@pytest.mark.parametrize("answer", [
+    "pin 20 on the D (SOIC), P (PDIP) package is VCC [kt7210.pdf p.3]",   # FN's number for D, P
+    "pin 4 on the FN (LCC) package is RESET [kt7210.pdf p.3]",            # D's number for FN
+    "RESET is pin 4 on the FN (LCC) package [kt7210.pdf p.3]",
+    "On the D package, RESET is pin 10.",
+])
+def test_pin_number_for_the_wrong_named_package(answer, kt7210, tables):
+    warnings = check_answer(answer, [kt7210], tables).warnings
+    assert len(warnings) == 1 and "package the answer names" in warnings[0], warnings
+
+
+def test_each_package_mention_goes_with_its_own_claim(kt7210, tables):
+    q = "On the KT7210C in the D (SOIC) package, which pin number is RESET?"
+    ok = "RESET is pin 4, and on the FN package RESET is pin 10 [kt7210.pdf p.3]"
+    assert check_answer(ok, [kt7210], tables, question=q).warnings == []
+    swapped = "RESET is pin 10, and on the FN package RESET is pin 4 [kt7210.pdf p.3]"
+    assert len(check_answer(swapped, [kt7210], tables, question=q).warnings) == 2
+
+
+def test_value_from_another_variant_is_flagged(kt7210, tables):
+    ratings = parse_ratings(PAGE4, "kt7210.pdf", 4)
+    wrong = check_answer("KT7210C ambient temperature max 85 °C [kt7210.pdf p.4]", [kt7210], tables, ratings)
+    assert len(wrong.warnings) == 1 and "KT7210I value" in wrong.warnings[0]
+    right = check_answer("KT7210I ambient temperature max 85 °C [kt7210.pdf p.4]", [kt7210], tables, ratings)
+    assert right.warnings == []
+    # Shared rows (no variant) apply to every part.
+    assert check_answer("KT7210C output current max ±150 mA [kt7210.pdf p.4]",
+                        [kt7210], tables, ratings).warnings == []
+
+
+@pytest.mark.parametrize("answer", [
+    "Recommended supply 15 V to 3 V [kt7210.pdf p.4]",
+    "KT7210C 70 0 °C [kt7210.pdf p.4]",
+    "Recommended supply: min 15 V, max 3 V [kt7210.pdf p.4]",
+    "KT7210M ambient 125 °C – -55 °C [kt7210.pdf p.4]",
+])
+def test_reversed_ranges_are_flagged(answer, kt7210, tables):
+    warnings = check_answer(answer, [kt7210], tables, parse_ratings(PAGE4, "kt7210.pdf", 4)).warnings
+    assert any("Reversed range" in w for w in warnings), warnings
+
+
+@pytest.mark.parametrize("answer", [
+    "KT7210M ambient -55 °C to 125 °C [kt7210.pdf p.4]",
+    "KT7210C 0 70 °C [kt7210.pdf p.4]",
+    "Recommended supply: min 3 V, max 15 V [kt7210.pdf p.4]",
+    "Output current ±150 mA [kt7210.pdf p.4]",
+])
+def test_ordered_ranges_pass(answer, kt7210, tables):
+    assert check_answer(answer, [kt7210], tables, parse_ratings(PAGE4, "kt7210.pdf", 4)).warnings == []
+
+
+def test_unrelated_numbers_are_not_pin_claims(kt7210, tables):
+    for text in ("Connect RESET to VCC (pin 8) [kt7210.pdf p.3]",
+                 "The FN package has 20 pins [kt7210.pdf p.3]",
+                 "RESET is page 4 of the datasheet [kt7210.pdf p.3]"):
+        result = check_answer(text, [kt7210], tables)
+        assert not any("RESET is pin" in w for w in result.warnings), text
+
+
+def test_nothing_checkable_is_zero_checks(kt7210, tables):
+    result = check_answer("Datasheet facts:\n- Tie it to the supply through a resistor [kt7210.pdf p.3]",
+                          [kt7210], tables)
+    assert result.checks == 0 and result.warnings == []
+
+
+def test_raw_table_headers_under_facts_still_warn(kt7210, tables):
+    answer = "Datasheet facts:\n[kt7210.pdf p.4]\nMIN MAX UNIT\nTA Operating ambient temperature\nKT7210C 0 70 °C [kt7210.pdf p.4]"
+    warnings = check_answer(answer, [kt7210], tables, parse_ratings(PAGE4, "kt7210.pdf", 4)).warnings
+    assert warnings == [
+        'Listed as a datasheet fact but no page is cited: "MIN MAX UNIT"',
+        'Listed as a datasheet fact but no page is cited: "TA Operating ambient temperature"',
+    ]

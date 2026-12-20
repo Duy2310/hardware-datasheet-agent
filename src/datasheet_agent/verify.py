@@ -237,6 +237,108 @@ _PIN_NUMBER = r"\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(\d+)"
 PACKAGE_GAP = r"\s+(?i:on|in|for)\s+(?i:the\s+)?[^.\n;]{0,80}?\b(?i:packages?)\s+(?i:is|=|:)\s*(?i:the\s+)?"
 
 
+def pin_claim_regex(name: str) -> re.Pattern:
+    """'RESET is pin 4', 'pin 4 (RESET)', 'pin 4 on the D (SOIC) package is RESET'.
+    Groups: n1/n2/n3 the number; gap1/gap2/gap3 the text between name and number."""
+    pat = _name_pattern(name).pattern
+    flags = re.I if len(name) >= 4 else 0
+    num = r"\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(?P<n{0}>\d+)"
+    return re.compile(
+        rf"{pat}(?P<gap1>[^.\n,;]{{0,30}}?){num.format(1)}"
+        rf"|{num.format(2)}(?P<gap2>\s*(?:\(|is|=|:|-|–)?\s*(?:the\s+)?){pat}"
+        rf"|{num.format(3)}(?P<gap3>{PACKAGE_GAP}){pat}",
+        flags,
+    )
+
+
+_PACKAGE_MENTION = re.compile(
+    r"(?<![\w/])([A-Z]{1,4})(?:\s*\([A-Z][A-Za-z0-9-]{2,}\))?\s+packages?\b"
+    r"|(?<![\w/])([A-Z]{1,4})\s*\([A-Z][A-Za-z0-9-]{2,}\)")
+_LIST_JOIN = re.compile(r"^[\s,/]*(?:(?:and|or)\s+)?(?:the\s+)?$")
+
+
+def _package_groups(sentence: str, pin_names: set[str]) -> list[tuple[int, int]]:
+    """Spans of package mentions, a list like 'D (SOIC), P (PDIP) package' as one."""
+    spans = [m.span() for m in _PACKAGE_MENTION.finditer(sentence)
+             if (m.group(1) or m.group(2)) not in pin_names]
+    groups: list[list[int]] = []
+    for start, end in spans:
+        if groups and _LIST_JOIN.match(sentence[groups[-1][1]:start]):
+            groups[-1][1] = end
+        else:
+            groups.append([start, end])
+    return [(a, b) for a, b in groups]
+
+
+def pin_claim_items(text: str, name: str, other_names: list[str] = ()) -> list[tuple[int, str]]:
+    """(number, packages) for each claim about pin `name`; packages is the text of
+    the package mentions the claim is about, '' if none. A claim of the form 'pin 8
+    on the D (SOIC), P (PDIP) package is VCC' is about the packages it lists; any
+    other package mention in the sentence belongs to the nearest claim, so in
+    'RESET is pin 4, and on the FN package RESET is pin 10' FN goes with pin 10.
+    Claims with another pin's name in between ('RESET to VCC (pin 8)') are about
+    that other pin and are skipped."""
+    others = [_name_pattern(n) for n in other_names if n != name]
+    pin_names = {n.upper() for n in other_names} | {name.upper()}
+    items = []
+    sentences = [s for line in text.splitlines() for s in re.split(r"(?<=[.!?])\s+(?=[A-Z\[(])", line)]
+    for sentence in sentences:
+        found = []  # (number, span, own packages or None)
+        for m in pin_claim_regex(name).finditer(sentence):
+            gap = next(g for g in (m.group("gap1"), m.group("gap2"), m.group("gap3")) if g is not None)
+            if any(o.search(gap) for o in others):
+                continue
+            number = int(m.group("n1") or m.group("n2") or m.group("n3"))
+            found.append((number, m.span(), gap if m.group("gap3") is not None else None))
+        if not found:
+            continue
+        packages = ["" for _ in found]
+        for start, end in _package_groups(sentence, pin_names):
+            free = [i for i, f in enumerate(found) if f[2] is None]
+            if not free:
+                break
+            def distance(i):
+                a, b = found[i][1]
+                return max(start - b, a - end, 0)
+            nearest = min(free, key=distance)
+            packages[nearest] += " " + sentence[start:end]
+        items += [(n, own if own is not None else packages[i].strip())
+                  for i, (n, _, own) in enumerate(found)]
+    return items
+
+
+def columns_named(text: str, table: PinTable) -> list[int]:
+    """Package columns a piece of text names."""
+    return [i for i, col in enumerate(table.columns)
+            if any(_names_package(text, n) for n in _column_names(col))]
+
+
+_SIGNED = r"[+\-–−]?\d+(?:\.\d+)?"
+_RANGE_UNITS = r"(?:mV|V|mA|µA|uA|A|°C|ºC|kHz|MHz|Hz)"
+_TWO_IN_A_ROW = re.compile(rf"(?<![\w.±])({_SIGNED})\s+({_SIGNED})\s*({_RANGE_UNITS})(?![A-Za-z])")
+_FROM_TO = re.compile(
+    rf"(?<![\w.±])({_SIGNED})\s*{_RANGE_UNITS}?\s*(?:to|through|\.\.\.?|\s[–—-]\s|[–—])\s*({_SIGNED})\s*({_RANGE_UNITS})(?![A-Za-z])")
+_MIN = re.compile(rf"\bmin(?:imum)?\.?\s*[:=]?\s*({_SIGNED})\s*({_RANGE_UNITS})?", re.I)
+_MAX = re.compile(rf"\bmax(?:imum)?\.?\s*[:=]?\s*({_SIGNED})\s*({_RANGE_UNITS})?", re.I)
+
+
+def _num(text: str) -> float:
+    return float(text.replace("–", "-").replace("−", "-"))
+
+
+def reversed_ranges(line: str) -> list[str]:
+    """Ranges whose low end is above the high end: '16 V to 4.5 V', 'min 70 °C, max 0 °C'."""
+    line = re.sub(r"\[[^\]]*\]", "", line)  # not page labels
+    bad = []
+    for m in list(_TWO_IN_A_ROW.finditer(line)) + list(_FROM_TO.finditer(line)):
+        if _num(m.group(1)) > _num(m.group(2)):
+            bad.append(m.group(0).strip())
+    lows, highs = list(_MIN.finditer(line)), list(_MAX.finditer(line))
+    if len(lows) == 1 and len(highs) == 1 and _num(lows[0].group(1)) > _num(highs[0].group(1)):
+        bad.append(f"min {lows[0].group(1)}, max {highs[0].group(1)}")
+    return bad
+
+
 def _name_pattern(name: str) -> re.Pattern:
     # Short names (OUT, GND) only in capitals, so "out" in prose doesn't count.
     flags = re.I if len(name) >= 4 else 0
@@ -420,6 +522,16 @@ def _in_ratings(value: str, unit: str, ratings: list[Rating]) -> bool:
     )
 
 
+def _variant_set(variant: str) -> set[str]:
+    return {v.strip().upper() for v in variant.split(",") if v.strip()}
+
+
+def _variants_named(sentence: str, rows: list[Rating]) -> set[str]:
+    """Part variants from the ratings tables that a sentence names, e.g. {'NE555'}."""
+    known = {v for r in rows if r.variant for v in _variant_set(r.variant)}
+    return {v for v in known if re.search(rf"(?<![\w]){re.escape(v)}(?![\w])", sentence, re.I)}
+
+
 def check_answer(
     text: str,
     sheets: list[Datasheet],
@@ -435,35 +547,20 @@ def check_answer(
     pages = {(s.title.lower(), n): _norm(t) for s in sheets for n, t in enumerate(s.pages, start=1)}
     titles = {s.title.lower(): s.title for s in sheets}
 
-    # 1. Pin numbers, against the pin tables.
+    # 1. Pin numbers, against the pin tables. A claim that names a package must
+    #    give that package's number; one that names none must give the number of
+    #    the package the question asks about, or of any package if it asks none.
     for table in tables:
+        asked_cols = columns_named(question, table) if question else []
         for row in table.rows:
-            name = _name_pattern(row.name).pattern
-            flags = re.I if len(row.name) >= 4 else 0
-            claims = re.finditer(
-                rf"{name}[^.\n,;]{{0,30}}?\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(\d+)"
-                rf"|\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(\d+)\s*(?:\(|is|=|:|-|–)?\s*(?:the\s+)?{name}"
-                rf"|{_PIN_NUMBER}{PACKAGE_GAP}{name}",
-                text,
-                flags,
-            )
-            cols = requested_columns(question, table) if question else []
-            asked = {int(row.numbers[i]) for i in cols if i < len(row.numbers) and row.numbers[i]}
-            for m in claims:
-                claimed = int(m.group(1) or m.group(2) or m.group(3))
+            for claimed, context in pin_claim_items(text, row.name, [r.name for r in table.rows]):
                 result.checks += 1
-                line = text[text.rfind("\n", 0, m.start()) + 1:].split("\n", 1)[0]
-                if cols and claimed in row.all_numbers and claimed not in asked:
-                    homes = [i for i, n in enumerate(row.numbers) if n and int(n) == claimed]
-                    if not any(_names_package(line, n) for i in homes
-                               for n in _column_names(table.columns[i])):
-                        where = " and ".join(table.columns[i] for i in homes)
-                        wanted = " and ".join(table.columns[i] for i in cols)
-                        result.warnings.append(
-                            f"The answer says {row.name} is pin {claimed}, which is its number on the "
-                            f"{where} package, not on the {wanted} package the question asks about "
-                            f"(pin table on {table.document} p.{table.page})."
-                        )
+                named = columns_named(context, table)
+                cols = named or asked_cols
+                expected = {int(row.numbers[i]) for i in cols if i < len(row.numbers) and row.numbers[i]}
+                if not cols:
+                    expected = row.all_numbers
+                if claimed in expected:
                     continue
                 if claimed not in row.all_numbers:
                     where = "; ".join(table.describe(row).split(": ", 1)[1].split(". ")[:1])
@@ -471,6 +568,16 @@ def check_answer(
                         f"The answer says {row.name} is pin {claimed}, but the pin table on "
                         f"{table.document} p.{table.page} gives {row.name} as {where}."
                     )
+                    continue
+                homes = [i for i, n in enumerate(row.numbers) if n and int(n) == claimed]
+                where = " and ".join(table.columns[i] for i in homes)
+                wanted = " and ".join(table.columns[i] for i in cols)
+                why = "the answer names" if named else "the question asks about"
+                result.warnings.append(
+                    f"The answer says {row.name} is pin {claimed}, which is its number on the "
+                    f"{where} package, not on the {wanted} package {why} "
+                    f"(pin table on {table.document} p.{table.page})."
+                )
 
     # 2. Values (16 V, 200 mA, ...) in sentences that cite pages.
     for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
@@ -489,12 +596,29 @@ def check_answer(
             continue
         cited = [pages[k] for k in keys]
         rows = [r for r in ratings or [] if (r.document.lower(), r.page) in keys]
+        labels = ", ".join(f"p.{l.group(2)}" for l in _LABEL.finditer(sentence)) or "the cited page"
+        named = _variants_named(sentence, rows)
         for m in _VALUE.finditer(_LABEL.sub("", sentence)):
             value, unit = m.group(1), m.group(2)
             result.checks += 1
             if not any(_value_on(value, unit, page) for page in cited) and not _in_ratings(value, unit, rows):
-                labels = ", ".join(f"p.{l.group(2)}" for l in _LABEL.finditer(sentence)) or "the cited page"
                 result.warnings.append(f"{m.group(0).strip()} is not on {labels}, which the answer cites for it.")
+                continue
+            # A value from another part's row: 'NE555 ... 85 °C' is the SA555's limit.
+            matches = [r for r in rows if _in_ratings(value, unit, [r])]
+            if named and matches and not any(r.variant is None or named & _variant_set(r.variant)
+                                             for r in matches):
+                others = ", ".join(dict.fromkeys(r.variant for r in matches))
+                result.warnings.append(
+                    f"{m.group(0).strip()} is the {others} value on {labels}, not the "
+                    f"{', '.join(sorted(named))} value the answer gives it for."
+                )
+
+    # 2b. Ranges whose low end is above the high end.
+    for line in text.splitlines():
+        for r in reversed_ranges(line):
+            result.checks += 1
+            result.warnings.append(f"Reversed range (the minimum is above the maximum): {r}")
 
     # 3. Quoted text must appear in the datasheet.
     everything = " ".join(pages.values())

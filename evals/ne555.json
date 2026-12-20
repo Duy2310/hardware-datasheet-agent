@@ -37,7 +37,7 @@
     {"id": "ta-range", "kind": "value", "page": 4,
      "question": "What is the recommended operating free-air temperature range for the NE555?",
      "expect": ["(?<![\\d.\\-–−])0\\s*(?:°\\s*C|\\s*(?:to|–|-|and)\\s*\\+?70\\b|\\s+\\+?70\\s*°\\s*C)", "(?<![\\d.])70\\s*°\\s*C"], "anchors": ["NE555 0 70"],
-     "claims": [{"line_has": ["temperature"], "line_lacks": ["NA555", "SA555", "SE555", "storage", "junction", "lead", "case"], "unit": "°C", "allowed": ["0", "70"]}]},
+     "claims": [{"line_has": [], "line_lacks": ["NA555", "SA555", "SE555", "storage", "junction", "lead", "case"], "unit": "°C", "allowed": ["0", "70"]}]},
     {"id": "unknown-price", "kind": "unknown",
      "question": "What is the unit price of the NE555 when buying 1000 pieces?",
      "forbid": ["\\$\\s*\\d", "\\d\\s*(?:USD|cents?)\\b", "€\\s*\\d"], "absent": ["unit price", "USD"]},

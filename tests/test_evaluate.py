@@ -40,8 +40,8 @@ UNKNOWN_Q = {"id": "unknown-price", "kind": "unknown", "forbid": [r"\$\s*\d"], "
              "question": "What is the unit price of the KT7210?"}
 
 
-def answer(text: str, warnings=(), checked_facts: str = "") -> Answer:
-    return Answer(text=text, warnings=list(warnings), checked_facts=checked_facts)
+def answer(text: str, warnings=(), checked_facts: str = "", checks: int = 1) -> Answer:
+    return Answer(text=text, warnings=list(warnings), checked_facts=checked_facts, checks=checks)
 
 
 def score(q, text, **kw):
@@ -158,9 +158,9 @@ def test_run_scores_and_saves_results(setup):
     assert s["temperature"] == 0 and s["datasheet"] == DOC and len(s["datasheet_sha256"]) == 64
     assert s["scored_text"].startswith("model answer only")
     assert saved["summary"] == {
-        "correct_value": {"passed": 2, "of": 2}, "right_page": {"passed": 2, "of": 2},
-        "no_warnings": {"passed": 3, "of": 3}, "no_wrong_claims": {"passed": 3, "of": 3},
-        "admits_unknown": {"passed": 1, "of": 1},
+        "correct_value": {"passed": 2, "of": 2, "unverified": 0}, "right_page": {"passed": 2, "of": 2, "unverified": 0},
+        "no_warnings": {"passed": 3, "of": 3, "unverified": 0}, "no_wrong_claims": {"passed": 3, "of": 3, "unverified": 0},
+        "admits_unknown": {"passed": 1, "of": 1, "unverified": 0},
     }
     first = saved["questions"][0]
     assert first["model_answer"].startswith("Datasheet facts:")
@@ -238,8 +238,8 @@ def test_rescore_keeps_the_original_and_labels_the_copy(setup):
     assert path.read_bytes() == before and new != path and ".rescored-" in new.name
     assert result["rescored"]["label"].startswith("RESCORED")
     assert result["rescored"]["verification"] == "not rerun: warnings as saved"
-    assert result["summary"]["correct_value"] == {"passed": 1, "of": 2}
-    assert result["original_summary"]["correct_value"] == {"passed": 2, "of": 2}
+    assert result["summary"]["correct_value"] == {"passed": 1, "of": 2, "unverified": 0}
+    assert result["original_summary"]["correct_value"] == {"passed": 2, "of": 2, "unverified": 0}
     assert result["questions"][1]["model_answer"] == json.loads(before)["questions"][1]["model_answer"]
 
     with_pdf, _ = rescore(path, qpath, pdf)
@@ -296,3 +296,69 @@ def test_repo_temperature_key_accepts_a_table_row():
     for bad in ("NE555 0 85 °C [ne555.pdf p.4]", "NE555 10 70 °C [ne555.pdf p.4]", "SA555 -40 70 °C [ne555.pdf p.4]"):
         r = score_answer(q, answer("Datasheet facts:\n" + bad), "ne555.pdf", NAMES).results
         assert r["correct_value"] is False, bad
+
+
+# --- negative cases: wrong package, variant, reversed range, unrelated numbers --------
+
+VCC_P = {"id": "pin-vcc-p", "kind": "pin", "page": 3, "pin": "VCC", "expect_pin": "8",
+         "other_package_pins": ["20"], "question": "On the KT7210C in the P (PDIP) package, which pin number is VCC?"}
+
+
+def repo_question(qid):
+    qset = json.loads((Path(__file__).parents[1] / "evals" / "ne555.json").read_text(encoding="utf-8"))
+    return next(x for x in qset["questions"] if x["id"] == qid)
+
+
+@pytest.mark.parametrize("facts, correct, no_wrong", [
+    ("pin 20 on the P (PDIP) package is VCC [kt7210.pdf p.3]", False, False),
+    ("pin 20 on the D (SOIC), P (PDIP) package is VCC [kt7210.pdf p.3]", False, False),
+    ("pin 8 on the FN (LCC) package is VCC [kt7210.pdf p.3]", False, False),   # right number, wrong package
+    ("VCC is pin 20 on the FN (LCC) package [kt7210.pdf p.3]", False, True),    # true, but not what was asked
+    ("VCC is pin 8 [kt7210.pdf p.3]", True, True),
+])
+def test_pin_answers_by_package(facts, correct, no_wrong):
+    r = score(VCC_P, "Datasheet facts:\n" + facts)
+    assert (r["correct_value"], r["no_wrong_claims"]) == (correct, no_wrong)
+
+
+def test_unrelated_numbers_leave_a_pin_question_unverified():
+    r = score(VCC_P, "Datasheet facts:\n- VCC takes 3 V to 15 V [kt7210.pdf p.3]\n- See page 3 [kt7210.pdf p.3]")
+    assert r["correct_value"] is False and r["no_wrong_claims"] == "unverified"
+
+
+def test_zero_checks_is_unverified_not_a_pass():
+    r = score(VCC_P, "Datasheet facts:\n- Tie it to the supply [kt7210.pdf p.3]", checks=0)
+    assert r["no_warnings"] == "unverified" and r["no_wrong_claims"] == "unverified"
+    from datasheet_agent.evaluate import summarize
+    summary = summarize([{"scores": r}])
+    assert summary["no_warnings"] == {"passed": 0, "of": 0, "unverified": 1}
+
+
+@pytest.mark.parametrize("facts", [
+    "Recommended NE555 supply: 4.5 V to 18 V [ne555.pdf p.4]",   # the SE555's maximum
+    "Recommended NE555 supply: 16 V to 4.5 V [ne555.pdf p.4]",   # reversed
+    "Recommended NE555 supply: min 16 V, max 4.5 V [ne555.pdf p.4]",
+    "Recommended supply NA555, NE555, SA555 4.5 15 V [ne555.pdf p.4]",
+])
+def test_wrong_recommended_supply(facts):
+    r = score_answer(repo_question("vcc-recommended"), answer("Datasheet facts:\n" + facts), "ne555.pdf", NAMES).results
+    assert r["no_wrong_claims"] is False, facts
+
+
+def test_other_variant_line_is_not_a_wrong_claim():
+    facts = ("Datasheet facts:\n- Recommended NE555 supply: 4.5 V to 16 V [ne555.pdf p.4]\n"
+             "- Recommended SE555 supply: 4.5 V to 18 V [ne555.pdf p.4]")
+    r = score_answer(repo_question("vcc-recommended"), answer(facts), "ne555.pdf", NAMES).results
+    assert r["correct_value"] and r["no_wrong_claims"] is True
+
+
+@pytest.mark.parametrize("facts", [
+    "NE555 70 0 °C [ne555.pdf p.4]",          # reversed table row
+    "NE555 70 °C to 0 °C [ne555.pdf p.4]",
+    "NE555 -40 70 °C [ne555.pdf p.4]",        # wrong lower bound
+    "NE555 0 85 °C [ne555.pdf p.4]",          # the SA555's upper bound
+])
+def test_wrong_temperature_ranges(facts):
+    r = score_answer(repo_question("ta-range"), answer("Datasheet facts:\n" + facts), "ne555.pdf", NAMES).results
+    assert r["correct_value"] is False or r["no_wrong_claims"] is False, facts
+    assert r["no_wrong_claims"] is False, facts

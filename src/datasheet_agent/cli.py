@@ -182,6 +182,9 @@ def ask(chat: BaseChat, question: str) -> None:
         items = "1 item" if answer.checks == 1 else f"{answer.checks} items"
         print(dim(f"Verification: ✓ {items} (pin numbers, values, quotes) matched the "
                   "datasheet. Other statements were not checked."))
+    elif answer.pages_searched:
+        print(yellow("Verification: nothing checkable found (no pin number, value or quote "
+                     "recognized), so this answer is unverified."))
     if answer.served_by:
         print(dim(f"(answered by {answer.served_by})"))
     print()

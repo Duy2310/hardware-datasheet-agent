@@ -180,12 +180,16 @@ then asks each question on its own and scores the answer on five separate criter
 | No wrong claims | nothing outside "Not verified" contradicts the answer key, even when the right value is there too |
 | Admits unknowns | for unanswerable questions, the model says so under "Not verified" and invents nothing |
 
-Only the model's own text is scored; the checked facts that code prints under each
+When nothing checkable is found (no pin or value claim for "No wrong claims", no
+pin number, value or quote for "No ⚠ warnings"), the result is **unverified**,
+counted apart and never as a pass. Only the model's own text is scored; the checked facts that code prints under each
 answer are saved but not counted. Each run writes a file to `evals/results/` with
 every answer, the scores, the model and its Ollama digest, the code commit and the
 settings, so runs of different models and code versions can be compared. When the scoring
 rules change, score saved runs again before comparing them with a new one; this
-writes a labeled `.rescored-<commit>.json` copy and never changes the original:
+writes a labeled copy to a `rescored/` folder, named `-verification-rerun` when the
+PDF was there to check the answers again or `-warnings-as-saved` when it wasn't, and
+never changes the original:
 
 ```bash
 python -m datasheet_agent.evaluate --rescore evals/results/<file>.json

@@ -133,7 +133,7 @@ def test_run_saves_every_question_and_keeps_timeouts_out_of_accuracy(fake, qpath
     assert saved["run"]["status"] == "complete"
     assert [q["outcome"] for q in saved["questions"]] == ["completed", "timeout_deadline", "completed"]
     assert saved["outcomes"] == {"completed": 2, "timeout_deadline": 1}
-    assert saved["summary"]["correct_value"] == {"passed": 2, "of": 2}  # the timeout isn't a wrong answer
+    assert saved["summary"]["correct_value"] == {"passed": 2, "of": 2, "unverified": 0}  # the timeout isn't a wrong answer
     timed_out = saved["questions"][1]
     assert timed_out["scores"]["correct_value"] is None and timed_out["model_answer"].startswith("Datasheet")
     assert saved["settings"]["deadline_seconds"] == 1 and saved["settings"]["num_predict"] == 1024
@@ -144,7 +144,7 @@ def test_truncated_answer_is_recorded_not_scored(fake, qpath, sheet, tmp_path):
     result, _ = run(qpath, sheet.path, "llama3.2", fake.url, tmp_path / "out", echo=lambda s: None,
                     only=["1"])
     assert result["questions"][0]["outcome"] == "truncated"
-    assert result["summary"]["correct_value"] == {"passed": 0, "of": 0}
+    assert result["summary"]["correct_value"] == {"passed": 0, "of": 0, "unverified": 0}
 
 
 def test_interrupted_run_keeps_finished_answers(fake, qpath, sheet, tmp_path, monkeypatch, capsys):
@@ -167,7 +167,7 @@ def test_interrupted_run_keeps_finished_answers(fake, qpath, sheet, tmp_path, mo
     assert saved["run"]["status"] == "interrupted"
     assert [q["outcome"] for q in saved["questions"]] == ["completed", "interrupted"]
     assert saved["questions"][1]["model_answer"] == "Datasheet facts:\n- RESET"
-    assert saved["summary"]["correct_value"] == {"passed": 1, "of": 1}
+    assert saved["summary"]["correct_value"] == {"passed": 1, "of": 1, "unverified": 0}
     # Rescoring leaves unfinished answers unscored.
     again, _ = rescore(path, qpath)
     assert again["questions"][1]["scores"]["correct_value"] is None
