@@ -377,18 +377,30 @@ def test_ollama_answer_with_a_shared_unit_value_passes(ollama, kt7210):
 
 def test_pin_facts_lead_with_the_package_asked_about(tables):
     fn = pin_facts("On the KT7210M in the FN (LCC) package, which pin number is RESET?", tables)
-    assert fn.splitlines()[1].startswith("RESET is pin 10 on the FN (LCC) package [kt7210.pdf p.3].")
+    assert fn.splitlines()[1].startswith("RESET is pin 10 on the FN (LCC) package. ")
     # The other packages' numbers are not offered: llama3.2 copied "pin 4" from them.
     assert "pin 4" not in fn
     d = pin_facts("On the KT7210C in the D (SOIC) package, which pin is RESET?", tables)
     # Only the package named, not the whole column (llama3.2 copied the list, Q4 on c8096a3).
-    assert d.splitlines()[1].startswith("RESET is pin 4 on the D (SOIC) package [kt7210.pdf p.3].")
+    assert d.splitlines()[1].startswith("RESET is pin 4 on the D (SOIC) package. ")
     assert "PDIP" not in d and "pin 10" not in d
     two = pin_facts("Which pin is RESET on the P (PDIP) and FN (LCC) packages?", tables)
     assert "RESET is pin 4 on the P (PDIP) package" in two and "RESET is pin 10 on the FN (LCC) package" in two
     # No package named: every package, as before.
     plain = pin_facts("Which pin is RESET?", tables)
     assert "pin 4 (D (SOIC)" in plain and "pin 10 (FN (LCC) package)" in plain
+
+
+def test_pin_fact_label_is_at_the_end_not_next_to_the_number(tables):
+    # Q5 on 6edd946: given "RESET is pin 10 on the FK (LCCC) package [ne555.pdf p.3]. Input ...",
+    # llama3.2 answered "RESET is pin 3 on the FK (LCCC) package [ne555.pdf p.3]".
+    import re
+    fn = pin_facts("On the KT7210M in the FN (LCC) package, which pin number is RESET?", tables)
+    line = fn.splitlines()[1]
+    assert line.endswith("[kt7210.pdf p.3]") and line.count("[kt7210.pdf p.3]") == 1
+    assert re.search(r"pin 10 on the FN \(LCC\) package\. \S", line)
+    no_desc = pin_facts("On the KT7210M in the FN (LCC) package, which pin number is VCC?", tables)
+    assert no_desc.splitlines()[1].endswith("[kt7210.pdf p.3]")
 
 
 @pytest.mark.parametrize("question", [
@@ -419,7 +431,7 @@ def test_ollama_gets_the_package_line_and_checks_against_it(ollama, kt7210):
     chat = OllamaChat(base_url=ollama.url)
     chat.add_datasheet(kt7210)
     answer = chat.ask("On the KT7210M in the FN (LCC) package, which pin number is RESET?")
-    assert "RESET is pin 10 on the FN (LCC) package [kt7210.pdf p.3]" in ollama.requests[0]["messages"][-1]["content"]
+    assert "RESET is pin 10 on the FN (LCC) package." in ollama.requests[0]["messages"][-1]["content"]
     assert len(answer.warnings) == 1 and "FN (LCC)" in answer.warnings[0]
 
 

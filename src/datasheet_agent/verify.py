@@ -190,22 +190,26 @@ def _asked_packages(question: str, column: str) -> list[str]:
 
 
 def _package_line(table: PinTable, row: PinRow, cols: list[int], question: str) -> str:
-    """'RESET is pin 10 on the FK (LCCC) package [ne555.pdf p.3]. Input Active low ...'
+    """'RESET is pin 10 on the FK (LCCC) package. Input Active low ... [ne555.pdf p.3]'
 
     Only the package asked about: given every package of the column, or the other
     columns' numbers, llama3.2 copied the list ("pin 8 on the D (SOIC), P (PDIP),
     ... package is VCC", evals Q4 on c8096a3) or took another column's number
     ("pin 4 on the FK package", Q5 on 5f8dd5f). Verification still knows every column.
+
+    The label goes once, at the end of the line, as the system prompt says. Right
+    after the number ("pin 10 on the FK (LCCC) package [ne555.pdf p.3]") llama3.2
+    took the page for the pin: "RESET is pin 3 on the FK (LCCC) package", Q5 on 6edd946.
     """
-    label = f"[{table.document} p.{table.page}]"
     facts = []
     for i in cols:
         num = row.numbers[i] if i < len(row.numbers) else None
         for package in _asked_packages(question, table.columns[i]):
-            facts.append(f"{row.name} is pin {num} on the {package} package {label}." if num
-                         else f"{row.name} has no pin on the {package} package {label}.")
-    text = " ".join(facts)
-    return f"{text} {row.description}" if row.description else text
+            facts.append(f"{row.name} is pin {num} on the {package} package." if num
+                         else f"{row.name} has no pin on the {package} package.")
+    if row.description:
+        facts.append(row.description.rstrip(".") + ".")
+    return " ".join(facts) + f" [{table.document} p.{table.page}]"
 
 
 def pin_facts(question: str, tables: list[PinTable]) -> str:
