@@ -1,0 +1,162 @@
+{
+  "rescored": {
+    "label": "RESCORED: saved answers, scored again; no model was run",
+    "from_file": "2026-12-20_010403_ne555_llama3.2_only-pin-reset-fk.json",
+    "from_file_sha256": "41d706675f034ea228a6e9c3b1172917615074f01f711864e7f94eeec7c6c307",
+    "scorer_commit": "cc906ff0e7c7d07dd694bddf94d6cc776383b0b0",
+    "scorer_uncommitted_changes": [],
+    "question_set_sha256": "82a387f4638ebe8afd6c190035f6221738933a6cbecdfc48fda14516c690d243",
+    "verification": "not rerun: warnings as saved",
+    "rescored_utc": "2026-12-20T02:49:20+00:00"
+  },
+  "run": {
+    "status": "complete",
+    "started_utc": "2026-12-20T01:04:03+00:00",
+    "finished_utc": "2026-12-20T01:05:25+00:00",
+    "backend": "ollama",
+    "model": "llama3.2",
+    "url": "http://localhost:11434",
+    "ollama_version": "0.40.24",
+    "model_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+    "model_details": {
+      "parent_model": "",
+      "format": "gguf",
+      "family": "llama",
+      "families": [
+        "llama"
+      ],
+      "parameter_size": "3.2B",
+      "quantization_level": "Q4_K_M",
+      "context_length": 131072,
+      "embedding_length": 3072,
+      "runner": "ggml"
+    }
+  },
+  "code": {
+    "package_version": "0.1.0",
+    "commit": "5f8dd5fd08a721ad663340395b430edf38b81fe9",
+    "uncommitted_changes": [
+      "?? page3.txt",
+      "?? pages4-5.txt"
+    ],
+    "python": "3.15.2",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "settings": {
+    "question_set": "evals/ne555.json",
+    "question_set_sha256": "7a18351bcbdad64091af0a6b71f704c766300837004ae878ab6530691ce211d8",
+    "questions_selected": [
+      "pin-reset-fk"
+    ],
+    "datasheet": "ne555.pdf",
+    "datasheet_sha256": "742385230f2e9f10b7741b2ec8aa5c26430a757a167f6e1705e75c1c0740860a",
+    "datasheet_pages": 39,
+    "temperature": 0,
+    "num_ctx": 8192,
+    "num_predict": 1024,
+    "idle_timeout_seconds": 120,
+    "deadline_seconds": 300,
+    "passages_top_k": 6,
+    "passages_min_relative": 0.1,
+    "excerpt_budget_chars": 9000,
+    "history": "cleared before each question",
+    "system_prompt_sha256": "9ae9bd9b3a1b62dcf02f1a2059ca401b38300fa0eba84080c500a15eb5458722",
+    "scored_text": "model answer only, completed answers only; checked facts not scored"
+  },
+  "summary": {
+    "correct_value": {
+      "passed": 0,
+      "of": 1
+    },
+    "right_page": {
+      "passed": 0,
+      "of": 1
+    },
+    "no_warnings": {
+      "passed": 0,
+      "of": 1
+    },
+    "no_wrong_claims": {
+      "passed": 0,
+      "of": 1
+    },
+    "admits_unknown": {
+      "passed": 0,
+      "of": 0
+    }
+  },
+  "outcomes": {
+    "completed": 1
+  },
+  "original_summary": {
+    "correct_value": {
+      "passed": 0,
+      "of": 1
+    },
+    "right_page": {
+      "passed": 0,
+      "of": 1
+    },
+    "no_warnings": {
+      "passed": 0,
+      "of": 1
+    },
+    "no_wrong_claims": {
+      "passed": 1,
+      "of": 1
+    },
+    "admits_unknown": {
+      "passed": 0,
+      "of": 0
+    }
+  },
+  "questions": [
+    {
+      "id": "pin-reset-fk",
+      "kind": "pin",
+      "question": "On the SE555 in the FK (LCCC) package, which pin number is RESET?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": false,
+        "correct_value": false,
+        "right_page": false,
+        "no_wrong_claims": false,
+        "admits_unknown": null
+      },
+      "notes": [
+        "warning: The answer says RESET is pin 4, which is its number on the D (SOIC), P (PDIP), PS (SO), PW (TSSOP), JG (CDIP) package, not on the FK (LCCC) package the question asks about (pin table on ne555.pdf p.3).",
+        "wrong claim: RESET is pin 4"
+      ],
+      "model_answer": "Datasheet facts:\n[ne555.pdf p.3] RESET pin is pin 4 on the FK (LCCC) package. \n[ne555.pdf p.3] Other packages: pin 4 (D (SOIC), P (PDIP), PS (SO), PW (TSSOP), JG (CDIP) packages). \n[ne555.pdf p.3] Input Active low reset input forces output and discharge low.\n\nReasoning:\nLikely, the SE555 in the FK (LCCC) package has a different pinout than the other packages, so it's not safe to assume pin 4 is RESET without checking the datasheet.\n\nNot verified:\n- The pinout of the SE555 in the FK (LCCC) package.",
+      "checked_facts_not_scored": "From the pin table on [ne555.pdf p.3]:\nRESET: pin 10 on the FK (LCCC) package asked about. Other packages: pin 4 (D (SOIC), P (PDIP), PS (SO), PW (TSSOP), JG (CDIP) packages). Input Active low reset input forces output and discharge low.",
+      "verification_warnings": [
+        "The answer says RESET is pin 4, which is its number on the D (SOIC), P (PDIP), PS (SO), PW (TSSOP), JG (CDIP) package, not on the FK (LCCC) package the question asks about (pin table on ne555.pdf p.3)."
+      ],
+      "pages_given_to_model": [
+        "ne555.pdf, p. 3",
+        "ne555.pdf, p. 1",
+        "ne555.pdf, p. 5",
+        "ne555.pdf, p. 22",
+        "ne555.pdf, p. 26",
+        "ne555.pdf, p. 27"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 77.5,
+      "stats": {
+        "seconds_to_first_token": 54.2,
+        "prompt_tokens": 2070,
+        "output_tokens": 157,
+        "prompt_seconds": 47.1,
+        "output_seconds": 23.3,
+        "load_seconds": 5.1
+      },
+      "original_scores": {
+        "no_warnings": false,
+        "correct_value": false,
+        "right_page": false,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      }
+    }
+  ]
+}
