@@ -10,10 +10,16 @@ won't work with them.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import queue
 import re
+import socket
+import threading
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .base import Answer, BaseChat, CiteCallback, SourceIndex, TextCallback
@@ -160,6 +166,18 @@ class OllamaError(DatasheetError):
     pass
 
 
+class OllamaTimeout(OllamaError):
+    """The answer took too long. `kind` is "idle" (nothing arrived for idle_timeout
+    seconds) or "deadline" (the whole answer passed the deadline); `partial` is the
+    text that had arrived."""
+
+    def __init__(self, kind: str, message: str, partial: str = "", stats: dict | None = None):
+        super().__init__(message)
+        self.kind = kind
+        self.partial = partial
+        self.stats = stats or {}
+
+
 class OllamaChat(LocalChat):
     backend_name = "Ollama (local model)"
     #: Earlier question/answer pairs sent along for context.
@@ -170,18 +188,32 @@ class OllamaChat(LocalChat):
         model: str = DEFAULT_OLLAMA_MODEL,
         base_url: str | None = None,
         num_ctx: int = 8192,
-        timeout: float = 600,
+        idle_timeout: float = 120,
+        deadline: float = 300,
+        num_predict: int = 1024,
     ) -> None:
         super().__init__(model)
         self.base_url = normalize_url(base_url or os.environ.get("OLLAMA_HOST") or DEFAULT_OLLAMA_URL)
         self.num_ctx = num_ctx
-        self.timeout = timeout
+        #: Give up when Ollama sends nothing for this many seconds (it may still be
+        #: reading the prompt before the first token).
+        self.idle_timeout = idle_timeout
+        #: Give up when one answer takes longer than this in total, even while
+        #: tokens keep arriving (a model repeating itself never goes idle).
+        self.deadline = deadline
+        #: Most tokens one answer may have.
+        self.num_predict = num_predict
+        #: Called about every `progress_every` seconds while an answer is coming:
+        #: progress(elapsed_seconds, characters_so_far, seconds_to_first_token or None).
+        self.progress = None
+        self.progress_every = 10.0
 
     def describe(self) -> str:
         return f"{self.backend_name}, model {self.model}, at {self.base_url}"
 
     def new(self) -> "OllamaChat":
-        return OllamaChat(self.model, self.base_url, self.num_ctx, self.timeout)
+        return OllamaChat(self.model, self.base_url, self.num_ctx, self.idle_timeout,
+                          self.deadline, self.num_predict)
 
     # --- talking to Ollama ------------------------------------------------
 
@@ -213,39 +245,92 @@ class OllamaChat(LocalChat):
         previous, self.model = self.model, installed[0]
         return f"Model {previous} isn't downloaded; using {self.model} instead."
 
-    def _chat_stream(self, messages: list[dict]):
+    def _open_stream(self, body: bytes, lines: "queue.Queue", sockets: list,
+                     cancelled: threading.Event) -> None:
+        """Runs in a thread: POST /api/chat and put each streamed line on `lines`."""
+        try:
+            url = urllib.parse.urlsplit(self.base_url)
+            cls = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+            conn = cls(url.hostname, url.port, timeout=self.idle_timeout + 5)
+            conn.connect()
+            sockets.append(conn.sock)
+            if cancelled.is_set():  # gave up while connecting
+                conn.close()
+                return
+            conn.request("POST", url.path + "/api/chat", body, {"Content-Type": "application/json"})
+            resp = conn.getresponse()
+            if resp.status != 200:
+                detail = resp.read().decode(errors="replace")
+                try:
+                    detail = json.loads(detail).get("error", detail)
+                except ValueError:
+                    pass
+                if resp.status == 404:
+                    detail += f" (download it with: ollama pull {self.model})"
+                raise OllamaError(f"Ollama error: {detail}")
+            for line in resp:
+                if cancelled.is_set():
+                    return
+                lines.put(("line", line))
+            lines.put(("end", None))
+        except OllamaError as e:
+            lines.put(("error", e))
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            if cancelled.is_set():
+                return  # we closed the socket ourselves
+            lines.put(("error", OllamaError(f"Can't reach Ollama at {self.base_url}. Is it running? ({e})")))
+
+    def _chat_stream(self, messages: list[dict], started: float | None = None):
+        """Yield Ollama's streamed chunks. Raises OllamaTimeout past idle_timeout or
+        the deadline. The socket is read in a thread, so the deadline holds even while
+        a read is blocked; on timeout, Ctrl-C or an error the connection is closed,
+        which makes Ollama stop generating."""
         body = json.dumps({
             "model": self.model,
             "messages": messages,
             "stream": True,
-            "options": {"num_ctx": self.num_ctx, "temperature": 0},
+            "options": {"num_ctx": self.num_ctx, "temperature": 0, "num_predict": self.num_predict},
         }).encode()
-        req = urllib.request.Request(
-            f"{self.base_url}/api/chat", data=body, headers={"Content-Type": "application/json"}
-        )
+        started = time.monotonic() if started is None else started
+        lines: queue.Queue = queue.Queue()
+        sockets: list[socket.socket] = []
+        cancelled = threading.Event()
+        threading.Thread(target=self._open_stream, args=(body, lines, sockets, cancelled), daemon=True).start()
+        last = next_progress = started
         try:
-            resp = urllib.request.urlopen(req, timeout=self.timeout)
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode(errors="replace")
-            try:
-                detail = json.loads(detail).get("error", detail)
-            except ValueError:
-                pass
-            if e.code == 404:
-                detail += f" (download it with: ollama pull {self.model})"
-            raise OllamaError(f"Ollama error: {detail}") from e
-        except (urllib.error.URLError, OSError) as e:
-            raise OllamaError(
-                f"Can't reach Ollama at {self.base_url}. Is it running? ({e})"
-            ) from e
-        with resp:
-            for line in resp:
-                if not line.strip():
+            while True:
+                now = time.monotonic()
+                if now - started >= self.deadline:
+                    raise OllamaTimeout("deadline", f"No complete answer within the {self.deadline:g} s deadline.")
+                if now - last >= self.idle_timeout:
+                    raise OllamaTimeout("idle", f"Ollama sent nothing for {self.idle_timeout:g} s.")
+                if self.progress and now >= next_progress + self.progress_every:
+                    next_progress = now
+                    yield {"_progress": now - started}
+                wait = min(0.25, self.deadline - (now - started), self.idle_timeout - (now - last))
+                try:
+                    kind, item = lines.get(timeout=max(wait, 0.01))  # short waits: Ctrl-C works on Windows
+                except queue.Empty:
                     continue
-                chunk = json.loads(line)
+                last = time.monotonic()
+                if kind == "end":
+                    return
+                if kind == "error":
+                    raise item
+                if not item.strip():
+                    continue
+                chunk = json.loads(item)
                 if chunk.get("error"):
                     raise OllamaError(f"Ollama error: {chunk['error']}")
                 yield chunk
+        finally:
+            cancelled.set()
+            for sock in list(sockets):  # stop Ollama generating, and unblock the reader thread
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                sock.close()
 
     # --- asking -----------------------------------------------------------
 
@@ -272,13 +357,25 @@ class OllamaChat(LocalChat):
         passages = self.find_passages(question)
         pieces: list[str] = []
         done_reason = None
-        for chunk in self._chat_stream(self.build_messages(question, passages)):
-            piece = chunk.get("message", {}).get("content", "")
-            if piece:
-                pieces.append(piece)
-                on_text(piece)
-            if chunk.get("done"):
-                done_reason = chunk.get("done_reason")
+        started = time.monotonic()
+        stats: dict = {"seconds_to_first_token": None}
+        try:
+            for chunk in self._chat_stream(self.build_messages(question, passages), started):
+                if "_progress" in chunk:
+                    self.progress(chunk["_progress"], sum(map(len, pieces)), stats["seconds_to_first_token"])
+                    continue
+                piece = chunk.get("message", {}).get("content", "")
+                if piece:
+                    if stats["seconds_to_first_token"] is None:
+                        stats["seconds_to_first_token"] = round(time.monotonic() - started, 1)
+                    pieces.append(piece)
+                    on_text(piece)
+                if chunk.get("done"):
+                    done_reason = chunk.get("done_reason")
+                    stats.update(_ollama_stats(chunk))
+        except OllamaTimeout as e:
+            e.partial, e.stats = "".join(pieces), stats
+            raise
         text = "".join(pieces)
         self.turns.append((question, text))
 
@@ -306,7 +403,21 @@ class OllamaChat(LocalChat):
             checks=result.checks,
             warnings=result.warnings,
             checked_facts=self.checked_facts(question),
+            stats=stats,
         )
+
+
+def _ollama_stats(chunk: dict) -> dict:
+    """Token counts and times from Ollama's last chunk (durations are in ns)."""
+    out = {}
+    for key, name in (("prompt_eval_count", "prompt_tokens"), ("eval_count", "output_tokens")):
+        if key in chunk:
+            out[name] = chunk[key]
+    for key, name in (("prompt_eval_duration", "prompt_seconds"), ("eval_duration", "output_seconds"),
+                      ("load_duration", "load_seconds")):
+        if key in chunk:
+            out[name] = round(chunk[key] / 1e9, 1)
+    return out
 
 
 _CITE = re.compile(

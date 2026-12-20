@@ -4,19 +4,28 @@ from __future__ import annotations
 
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class FakeOllama:
     """Speaks enough of Ollama's HTTP API: GET /api/tags, POST /api/chat (streamed).
 
     `reply` is the answer text, or a function from the request body to the text.
+    To test slow answers: `word_delay` waits between streamed words; `stall_after`
+    sends that many words and then sends nothing (the client's read blocks) until
+    close(); `done_reason` is what the last chunk says ("stop" or "length").
     """
 
     def __init__(self, models=("llama3.1:8b",), reply="Max VIN is 15 V [dm1117.pdf p.2]."):
         self.models = list(models)
         self.reply = reply
+        self.word_delay = 0.0
+        self.stall_after: int | None = None
+        self.done_reason = "stop"
         self.requests: list[dict] = []
+        self.disconnects = 0  # streams the client closed before the end
+        self._closing = threading.Event()
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -49,13 +58,29 @@ class FakeOllama:
                     {"message": {"role": "assistant", "content": w + (" " if i < len(words) - 1 else "")}, "done": False}
                     for i, w in enumerate(words)
                 ]
-                lines.append({"message": {"role": "assistant", "content": ""}, "done": True, "done_reason": "stop"})
-                self._send(200, b"".join(json.dumps(x).encode() + b"\n" for x in lines), "application/x-ndjson")
+                lines.append({"message": {"role": "assistant", "content": ""}, "done": True,
+                              "done_reason": fake.done_reason, "prompt_eval_count": 1200, "eval_count": len(words)})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.end_headers()
+                try:
+                    for i, line in enumerate(lines):
+                        if fake.stall_after is not None and i >= fake.stall_after:
+                            fake._closing.wait(30)  # a stalled stream: nothing more is sent
+                            return
+                        self.wfile.write(json.dumps(line).encode() + b"\n")
+                        self.wfile.flush()
+                        if fake.word_delay:
+                            time.sleep(fake.word_delay)
+                except OSError:
+                    fake.disconnects += 1
 
-        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def close(self):
+        self._closing.set()
         self.server.shutdown()
         self.server.server_close()

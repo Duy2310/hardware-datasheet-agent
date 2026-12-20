@@ -162,6 +162,13 @@ datasheet can't answer. With Ollama running and your copy of the datasheet at
 python -m datasheet_agent.evaluate --model llama3.2
 ```
 
+Useful options: `--only 5` (or `--only pin-reset-fk`) asks just that question;
+`--deadline 300` and `--idle-timeout 120` give up on a question that takes longer in
+total, or sends nothing for that long; `--num-predict 1024` caps the answer length.
+Progress is printed every 10 s. The results file is saved after every question and
+on Ctrl-C; timeouts, errors, cut-off and interrupted answers are listed as outcomes
+and are not scored.
+
 It first checks that your PDF has the answer key's values on the expected pages,
 then asks each question on its own and scores the answer on five separate criteria:
 

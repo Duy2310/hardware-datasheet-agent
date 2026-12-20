@@ -44,7 +44,7 @@ from pathlib import Path
 from . import __version__
 from .base import Answer
 from .library import DatasheetError, load_datasheet
-from .local import OllamaChat, OllamaError, parse_citations
+from .local import OllamaChat, OllamaError, OllamaTimeout, parse_citations
 from .prompts import LOCAL_SYSTEM_PROMPT
 from .verify import _name_pattern, _section_lines, check_answer, find_pin_tables, find_ratings
 
@@ -234,20 +234,58 @@ def ollama_info(chat: OllamaChat) -> dict:
 # --- running -----------------------------------------------------------------
 
 
+class EvaluationInterrupted(Exception):
+    """Ctrl-C during a run. The results so far were saved to `path`."""
+
+    def __init__(self, path: Path):
+        super().__init__(f"interrupted; partial results saved to {path}")
+        self.path = path
+
+
+#: How a question ended. Only "completed" answers are scored; the others are
+#: counted under "outcomes", apart from accuracy.
+OUTCOMES = ("completed", "truncated", "timeout_idle", "timeout_deadline", "error", "interrupted")
+
+
+def select_questions(questions: list[dict], only: list[str] | None) -> list[dict]:
+    """Questions picked by id ('pin-reset-fk') or by number ('5', counted from 1)."""
+    if not only:
+        return questions
+    picked = []
+    for key in only:
+        if key.isdigit() and 1 <= int(key) <= len(questions):
+            q = questions[int(key) - 1]
+        else:
+            q = next((q for q in questions if q["id"] == key), None)
+        if q is None:
+            ids = ", ".join(q["id"] for q in questions)
+            raise ValueError(f"no question {key!r}; use a number 1-{len(questions)} or one of: {ids}")
+        if q not in picked:
+            picked.append(q)
+    return picked
+
+
 def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir: Path,
-        echo=print) -> tuple[dict, Path]:
-    """Ask every question, score the answers and write the results file."""
+        echo=print, only: list[str] | None = None, idle_timeout: float = 120,
+        deadline: float = 300, num_predict: int = 1024) -> tuple[dict, Path]:
+    """Ask the questions, score the answers and write the results file.
+
+    The file is written after every question and on Ctrl-C (then
+    EvaluationInterrupted is raised), so a stopped run keeps what it finished.
+    """
     qset_bytes = qset_path.read_bytes()
     qset = json.loads(qset_bytes)
+    questions = select_questions(qset["questions"], only)
     sheet = load_datasheet(pdf)
-    problems = check_answer_key(qset, sheet.pages)
+    problems = check_answer_key({"questions": questions}, sheet.pages)
     if problems:
         raise DatasheetError(
             f"{pdf.name} doesn't match the answer key in {qset_path} (wrong datasheet or "
             "revision?):\n  " + "\n  ".join(problems)
         )
 
-    chat = OllamaChat(model=model, base_url=ollama_url)
+    chat = OllamaChat(model=model, base_url=ollama_url, idle_timeout=idle_timeout,
+                      deadline=deadline, num_predict=num_predict)
     note = chat.choose_model()
     if note:  # never score a different model than the one asked for
         raise OllamaError(f"Model {model} isn't downloaded in Ollama (ollama pull {model}).")
@@ -255,35 +293,12 @@ def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir:
     names = [row.name for t in chat.pin_tables for row in t.rows]
 
     started = datetime.now(timezone.utc)
-    records = []
-    for i, q in enumerate(qset["questions"], start=1):
-        echo(f"[{i}/{len(qset['questions'])}] {q['question']}")
-        chat.turns.clear()  # each question on its own, no earlier answers in the prompt
-        t0 = time.monotonic()
-        answer = chat.ask(q["question"])
-        seconds = round(time.monotonic() - t0, 1)
-        score = score_answer(q, answer, sheet.title, names)
-        records.append({
-            "id": q["id"],
-            "kind": q["kind"],
-            "question": q["question"],
-            "scores": score.results,
-            "notes": score.notes,
-            "model_answer": answer.text,
-            "checked_facts_not_scored": answer.checked_facts,
-            "verification_warnings": answer.warnings,
-            "pages_given_to_model": [s.label() for s in answer.pages_searched],
-            "stop_reason": answer.stop_reason,
-            "seconds": seconds,
-        })
-        echo("    " + "  ".join(f"{LABELS[c]}: {_mark(score.results[c])}" for c in CRITERIA
-                                if score.results[c] is not None))
-
-    summary = summarize(records)
+    records: list[dict] = []
     result = {
         "run": {
+            "status": "running",
             "started_utc": started.isoformat(timespec="seconds"),
-            "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "finished_utc": None,
             "backend": "ollama",
             "model": chat.model,
             **ollama_info(chat),
@@ -293,26 +308,109 @@ def run(qset_path: Path, pdf: Path, model: str, ollama_url: str | None, out_dir:
         "settings": {
             "question_set": str(qset_path).replace("\\", "/"),
             "question_set_sha256": _sha256(qset_bytes),
+            "questions_selected": [q["id"] for q in questions] if only else "all",
             "datasheet": pdf.name,
             "datasheet_sha256": _sha256(sheet.data),
             "datasheet_pages": len(sheet.pages),
             "temperature": 0,
             "num_ctx": chat.num_ctx,
+            "num_predict": chat.num_predict,
+            "idle_timeout_seconds": chat.idle_timeout,
+            "deadline_seconds": chat.deadline,
             "passages_top_k": chat.top_k,
             "passages_min_relative": chat.min_relative,
             "excerpt_budget_chars": chat.excerpt_budget,
             "history": "cleared before each question",
             "system_prompt_sha256": _sha256(LOCAL_SYSTEM_PROMPT.encode()),
-            "scored_text": "model answer only; checked facts not scored",
+            "scored_text": "model answer only, completed answers only; checked facts not scored",
         },
-        "summary": summary,
+        "summary": summarize(records),
+        "outcomes": count_outcomes(records),
         "questions": records,
     }
     out_dir.mkdir(parents=True, exist_ok=True)
     safe_model = re.sub(r"[^A-Za-z0-9.-]+", "-", chat.model)
-    path = out_dir / f"{started:%Y-%m-%d_%H%M%S}_{qset.get('name', 'eval')}_{safe_model}.json"
-    path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    suffix = "" if not only else "_only-" + "-".join(q["id"] for q in questions)[:60]
+    path = out_dir / f"{started:%Y-%m-%d_%H%M%S}_{qset.get('name', 'eval')}_{safe_model}{suffix}.json"
+
+    def save(status: str) -> None:
+        result["run"]["status"] = status
+        result["run"]["finished_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        result["summary"] = summarize(records)
+        result["outcomes"] = count_outcomes(records)
+        path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def progress(elapsed: float, chars: int, first_token: float | None) -> None:
+        if first_token is None:
+            echo(f"    ... {elapsed:.0f} s, no output yet (Ollama is reading the prompt)")
+        else:
+            echo(f"    ... {elapsed:.0f} s, {chars} characters so far (first after {first_token:.0f} s)")
+
+    chat.progress = progress
+    save("running")
+    for i, q in enumerate(questions, start=1):
+        echo(f"[{i}/{len(questions)}] {q['id']}: {q['question']}")
+        chat.turns.clear()  # each question on its own, no earlier answers in the prompt
+        pieces: list[str] = []
+        t0 = time.monotonic()
+        record = {"id": q["id"], "kind": q["kind"], "question": q["question"]}
+        try:
+            answer = chat.ask(q["question"], on_text=pieces.append)
+        except KeyboardInterrupt:
+            records.append(_unscored(record, "interrupted", "".join(pieces), t0, "stopped with Ctrl-C"))
+            save("interrupted")
+            raise EvaluationInterrupted(path) from None
+        except OllamaTimeout as e:
+            records.append(_unscored(record, f"timeout_{e.kind}", e.partial, t0, str(e), e.stats))
+        except OllamaError as e:
+            records.append(_unscored(record, "error", "".join(pieces), t0, str(e)))
+        else:
+            seconds = round(time.monotonic() - t0, 1)
+            if answer.stop_reason == "max_tokens":
+                records.append(_unscored(record, "truncated", answer.text, t0,
+                                         f"stopped at the {chat.num_predict}-token limit", answer.stats))
+            else:
+                score = score_answer(q, answer, sheet.title, names)
+                records.append({
+                    **record,
+                    "outcome": "completed",
+                    "scores": score.results,
+                    "notes": score.notes,
+                    "model_answer": answer.text,
+                    "checked_facts_not_scored": answer.checked_facts,
+                    "verification_warnings": answer.warnings,
+                    "pages_given_to_model": [s.label() for s in answer.pages_searched],
+                    "stop_reason": answer.stop_reason,
+                    "seconds": seconds,
+                    "stats": answer.stats,
+                })
+        last = records[-1]
+        if last["outcome"] == "completed":
+            echo(f"    {last['seconds']} s  " + "  ".join(
+                f"{LABELS[c]}: {_mark(last['scores'][c])}" for c in CRITERIA if last["scores"][c] is not None))
+        else:
+            echo(f"    {last['seconds']} s  {last['outcome'].upper()}: {last['error']} (not scored)")
+        save("running")
+    save("complete")
     return result, path
+
+
+def _unscored(record: dict, outcome: str, partial: str, t0: float, error: str,
+              stats: dict | None = None) -> dict:
+    return {
+        **record,
+        "outcome": outcome,
+        "error": error,
+        "scores": {c: None for c in CRITERIA},
+        "notes": [],
+        "model_answer": partial,
+        "seconds": round(time.monotonic() - t0, 1),
+        "stats": stats or {},
+    }
+
+
+def count_outcomes(records: list[dict]) -> dict:
+    return {o: n for o in OUTCOMES if (n := sum(r.get("outcome", "completed") == o for r in records))}
 
 
 def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None) -> tuple[dict, Path]:
@@ -339,6 +437,9 @@ def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None) -> tupl
         q = by_id.get(old["id"])
         if q is None or q["question"] != old["question"]:
             raise ValueError(f"question {old['id']} changed or is gone from {qset_path}; can't rescore it")
+        if old.get("outcome", "completed") != "completed":
+            records.append({**old, "original_scores": old["scores"]})
+            continue
         warnings = (check_answer(old["model_answer"], [sheet], tables, ratings, q["question"]).warnings
                     if sheet else old["verification_warnings"])
         answer = Answer(text=old["model_answer"], warnings=warnings,
@@ -362,6 +463,7 @@ def rescore(result_path: Path, qset_path: Path, pdf: Path | None = None) -> tupl
         "code": original["code"],
         "settings": original["settings"],
         "summary": summarize(records),
+        "outcomes": count_outcomes(records),
         "original_summary": original["summary"],
         "questions": records,
     }
@@ -392,6 +494,11 @@ def summary_lines(result: dict) -> list[str]:
         r = result["rescored"]
         lines[0] = (f"RESCORED {r['from_file']} with scorer {r['scorer_commit'][:7]} "
                     f"(verification {r['verification']}). " + lines[0])
+    outcomes = result.get("outcomes") or count_outcomes(result["questions"])
+    status = result["run"].get("status", "complete")
+    lines.append(f"  Run {status}. Outcomes (not accuracy): "
+                 + ", ".join(f"{o} {n}" for o, n in outcomes.items())
+                 + ". Only completed answers are scored.")
     for c in CRITERIA:
         s = result["summary"][c]
         before = result.get("original_summary", {}).get(c)
@@ -414,6 +521,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pdf", type=Path, help="datasheet PDF (default: the one the question set names)")
     parser.add_argument("--ollama-url", help="where Ollama runs (default: $OLLAMA_HOST or localhost)")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help=f"results folder (default: {DEFAULT_OUT})")
+    parser.add_argument("--only", nargs="+", metavar="Q",
+                        help="ask only these questions, by number (5) or id (pin-reset-fk)")
+    parser.add_argument("--idle-timeout", type=float, default=120,
+                        help="seconds without any output from Ollama before giving up on a question (default: 120)")
+    parser.add_argument("--deadline", type=float, default=300,
+                        help="most seconds one question may take in total (default: 300)")
+    parser.add_argument("--num-predict", type=int, default=1024,
+                        help="most tokens one answer may have (default: 1024)")
     args = parser.parse_args(argv)
 
     if not args.model and not args.rescore:
@@ -427,7 +542,12 @@ def main(argv: list[str] | None = None) -> int:
                 print("\n".join(summary_lines(result)))
                 print(f"Saved to {path}\n")
             return 0
-        result, path = run(args.questions, pdf, args.model, args.ollama_url, args.out)
+        result, path = run(args.questions, pdf, args.model, args.ollama_url, args.out,
+                           only=args.only, idle_timeout=args.idle_timeout,
+                           deadline=args.deadline, num_predict=args.num_predict)
+    except EvaluationInterrupted as e:
+        print(f"\nStopped. Finished questions and the interrupted one are saved in {e.path}")
+        return 130
     except (OSError, DatasheetError, OllamaError, ValueError) as e:
         print(f"Evaluation stopped: {e}", file=sys.stderr)
         return 1

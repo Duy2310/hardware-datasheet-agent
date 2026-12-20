@@ -37,6 +37,9 @@ class Answer:
     # Local backends: the pin numbers and ratings code read from the datasheet
     # tables for this question, shown under the answer whatever the model wrote.
     checked_facts: str = ""
+    # Ollama: timing and token counts for the answer (seconds_to_first_token,
+    # prompt_tokens, output_tokens, ...), to tell slow prompt reading from long output.
+    stats: dict = field(default_factory=dict)
 
 
 class SourceIndex:
