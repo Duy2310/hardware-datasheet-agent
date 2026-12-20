@@ -456,6 +456,18 @@ def test_pin_number_before_a_package_list_is_checked(kt7210, tables):
     assert len(wrong.warnings) == 1 and "VCC is pin 7" in wrong.warnings[0]
 
 
+def test_number_first_pin_claim_is_checked(kt7210, tables):
+    # pin-reset-d on 643c905: "4 is the pin number of RESET on the D (SOIC) package." got 0 checks.
+    q = "On the KT7210C in the D (SOIC) package, which pin is RESET?"
+    right = check_answer("4 is the pin number of RESET on the D (SOIC) package. [kt7210.pdf p.3]",
+                         [kt7210], tables, question=q)
+    assert right.checks == 1 and right.warnings == []
+    wrong = check_answer("10 is the pin number of RESET on the D (SOIC) package. [kt7210.pdf p.3]",
+                         [kt7210], tables, question=q)
+    assert wrong.checks == 1 and len(wrong.warnings) == 1
+    assert check_answer("It runs at 16 V. RESET is low.", [kt7210], tables, question=q).checks == 0
+
+
 # --- wrong packages, variants, reversed ranges, unrelated numbers: must still warn -----
 
 

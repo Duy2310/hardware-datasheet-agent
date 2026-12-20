@@ -58,6 +58,12 @@ def test_correct_pin_answer_passes_every_criterion():
                  "no_wrong_claims": True, "admits_unknown": None}
 
 
+def test_number_first_pin_answer_is_scored():
+    # pin-reset-d on 643c905: the right answer in this form scored as wrong.
+    r = score(PIN_Q, "Datasheet facts:\n4 is the pin number of RESET on the D (SOIC) package. [kt7210.pdf p.3]\n")
+    assert r["correct_value"] is True and r["right_page"] is True and r["no_wrong_claims"] is True
+
+
 def test_right_value_with_a_contradiction_is_caught():
     # The right pin is there, but so is a wrong one, and verify.py may say nothing.
     r = score(PIN_Q, "Datasheet facts:\n- RESET is pin 4 [kt7210.pdf p.3]\n"

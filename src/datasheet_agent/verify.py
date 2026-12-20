@@ -242,15 +242,17 @@ PACKAGE_GAP = r"\s+(?i:on|in|for)\s+(?i:the\s+)?[^.\n;]{0,80}?\b(?i:packages?)\s
 
 
 def pin_claim_regex(name: str) -> re.Pattern:
-    """'RESET is pin 4', 'pin 4 (RESET)', 'pin 4 on the D (SOIC) package is RESET'.
-    Groups: n1/n2/n3 the number; gap1/gap2/gap3 the text between name and number."""
+    """'RESET is pin 4', 'pin 4 (RESET)', 'pin 4 on the D (SOIC) package is RESET',
+    '4 is the pin number of RESET' (llama3.2, pin-reset-d on 643c905).
+    Groups: n1..n4 the number; gap1..gap4 the text between name and number."""
     pat = _name_pattern(name).pattern
     flags = re.I if len(name) >= 4 else 0
     num = r"\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(?P<n{0}>\d+)"
     return re.compile(
         rf"{pat}(?P<gap1>[^.\n,;]{{0,30}}?){num.format(1)}"
         rf"|{num.format(2)}(?P<gap2>\s*(?:\(|is|=|:|-|–)?\s*(?:the\s+)?){pat}"
-        rf"|{num.format(3)}(?P<gap3>{PACKAGE_GAP}){pat}",
+        rf"|{num.format(3)}(?P<gap3>{PACKAGE_GAP}){pat}"
+        rf"|(?<![\w.,])(?P<n4>\d+)(?P<gap4>\s+(?i:is)\s+(?i:the\s+)?(?i:pin\s+(?:number\s+)?(?:of|for)\s+(?:the\s+)?)){pat}",
         flags,
     )
 
@@ -289,10 +291,11 @@ def pin_claim_items(text: str, name: str, other_names: list[str] = ()) -> list[t
     for sentence in sentences:
         found = []  # (number, span, own packages or None)
         for m in pin_claim_regex(name).finditer(sentence):
-            gap = next(g for g in (m.group("gap1"), m.group("gap2"), m.group("gap3")) if g is not None)
+            gap = next(g for g in (m.group("gap1"), m.group("gap2"), m.group("gap3"), m.group("gap4"))
+                       if g is not None)
             if any(o.search(gap) for o in others):
                 continue
-            number = int(m.group("n1") or m.group("n2") or m.group("n3"))
+            number = int(m.group("n1") or m.group("n2") or m.group("n3") or m.group("n4"))
             found.append((number, m.span(), gap if m.group("gap3") is not None else None))
         if not found:
             continue
