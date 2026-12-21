@@ -461,8 +461,22 @@ def rating_facts(question: str, ratings: list[Rating]) -> str:
     for r in ratings:
         words = set(tokenize(r.parameter))
         if words & asked or (generic and words & generic and not asked & _ANY_PARAMETER_WORD):
-            picked.append(r.describe())
-    return "\n".join(dict.fromkeys(picked))
+            picked.append(r)
+    # A question that names a part gets only the rows for that part (and rows for
+    # every part). With all four TA rows (NA555, NE555, SA555, SE555) llama3.2
+    # never copied the NE555 one: it rewrote it as "MIN 0 °C" / "MAX 70 °C" with
+    # one label (ta-range in 2026-12-19_015559, 2026-12-20_233429,
+    # 2026-12-21_000838). Pin facts already name only the asked package.
+    named = {part for r in picked for part in _parts(r.variant)
+             if re.search(rf"(?<![\w-]){re.escape(part)}(?![\w-])", question, re.I)}
+    if named:
+        picked = [r for r in picked if not r.variant or named & set(_parts(r.variant))]
+    return "\n".join(dict.fromkeys(r.describe() for r in picked))
+
+
+def _parts(variant: str | None) -> list[str]:
+    """'NA555, NE555, SA555' -> ['NA555', 'NE555', 'SA555']."""
+    return [p.strip() for p in (variant or "").split(",") if p.strip()]
 
 
 # Words that name a specific parameter; if the question uses one, only matching rows count.

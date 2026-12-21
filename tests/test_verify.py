@@ -256,6 +256,21 @@ def test_rating_facts_give_both_limits_for_maximum_questions():
     assert rating_facts("Which pin is RESET?", ratings) == ""
 
 
+def test_rating_facts_keep_only_the_named_parts_rows():
+    # ta-range: with every part's TA row, llama3.2 rewrote the asked one as
+    # "MIN 0 °C" / "MAX 70 °C" and cited only the second line.
+    ratings = parse_ratings(PAGE4, "kt7210.pdf", 4)
+    facts = rating_facts("What is the maximum supply voltage of the KT7210M?", ratings).splitlines()
+    assert facts == [
+        "Absolute maximum rating: VCC Supply voltage: max 20 V [kt7210.pdf p.4]",
+        "Recommended operating condition: VCC Supply voltage, KT7210M: min 3 V, max 18 V [kt7210.pdf p.4]",
+    ]
+    facts = rating_facts("What is the maximum supply voltage of the KT7210I?", ratings)
+    assert "KT7210C, KT7210I: min 3 V, max 15 V" in facts and "KT7210M" not in facts
+    # No part named, or a part with no row of its own: every row stays.
+    assert len(rating_facts("What is the maximum supply voltage of the KT7210?", ratings).splitlines()) == 3
+
+
 def test_values_from_a_table_range_are_found(kt7210, tables):
     result = check_answer(
         "Recommended supply: 3 V to 15 V [kt7210.pdf p.4]. Absolute maximum: 20 V [kt7210.pdf p.4].",
