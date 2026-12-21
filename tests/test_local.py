@@ -195,13 +195,17 @@ def test_ollama_asks_only_once_more(make_pdf):
     assert len(fake.requests) == 2 and a.text == pasted and a.warnings and a.first_attempt
 
 
-def test_excerpts_lose_section_numbers_only():
+def test_excerpts_lose_whole_number_section_numbers_only():
     from datasheet_agent.local import without_section_numbers
     text = ("4 Pin Configuration and Functions\n1\n3 2 1 20 19\nRESET 4 10 Input Active low\n"
             "6.3 Recommended Operating Conditions\n5 Specifications\nNE555 0 70\n18 V")
+    # Subsection numbers stay: without '5.1', table titles read like rows and got
+    # copied into the facts (io-absmax, io-recommended in 2026-12-20_235510).
     assert without_section_numbers(text) == (
         "Pin Configuration and Functions\n1\n3 2 1 20 19\nRESET 4 10 Input Active low\n"
-        "Recommended Operating Conditions\nSpecifications\nNE555 0 70\n18 V")
+        "6.3 Recommended Operating Conditions\nSpecifications\nNE555 0 70\n18 V")
+    assert without_section_numbers("(5.1 Absolute Maximum Ratings)\nIO Output current") == \
+        "(5.1 Absolute Maximum Ratings)\nIO Output current"
     assert without_section_numbers("(4 Pin Configuration and Functions)\nNC 1, 3") == \
         "(Pin Configuration and Functions)\nNC 1, 3"
 

@@ -444,6 +444,12 @@ def without_section_numbers(text: str) -> str:
     (evals/results/2026-12-20_225351) or copied the heading and the whole page after
     it (2026-12-20_225447; 2026-12-20_020657 too). The heading's words stay, so the
     page still reads the same; verification checks against the full page text.
+
+    Only whole-number section numbers go ('4 ', '9 '): those read like a pin number.
+    Subsection numbers stay ('5.1 Absolute Maximum Ratings'). Without them the table
+    titles on page 4 read like table rows, and llama3.2 copied 'Absolute Maximum
+    Ratings ...' and 'MIN MAX UNIT' into its facts for io-absmax and io-recommended
+    (2026-12-20_235510), which it never did with the numbers in place.
     """
     lines = []
     for line in text.splitlines():
@@ -452,7 +458,7 @@ def without_section_numbers(text: str) -> str:
         if bracketed:
             inner = inner[1:-1]
         if HEADING.match(inner):
-            inner = re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", inner)
+            inner = re.sub(r"^\d+\.?\s+", "", inner)
             line = f"({inner})" if bracketed else inner
         lines.append(line)
     return "\n".join(lines)
