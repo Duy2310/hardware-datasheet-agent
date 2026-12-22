@@ -1,0 +1,123 @@
+{
+  "run": {
+    "status": "complete",
+    "started_utc": "2026-12-20T23:31:43+00:00",
+    "finished_utc": "2026-12-20T23:31:52+00:00",
+    "backend": "ollama",
+    "model": "llama3.2",
+    "url": "http://localhost:11434",
+    "ollama_version": "0.40.24",
+    "model_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+    "model_details": {
+      "parent_model": "",
+      "format": "gguf",
+      "family": "llama",
+      "families": [
+        "llama"
+      ],
+      "parameter_size": "3.2B",
+      "quantization_level": "Q4_K_M",
+      "context_length": 131072,
+      "embedding_length": 3072,
+      "runner": "ggml"
+    }
+  },
+  "code": {
+    "package_version": "0.1.0",
+    "commit": "43f6a551ff23049a418a5fbb897ef8b984b393e3",
+    "uncommitted_changes": [],
+    "python": "3.14.11",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "settings": {
+    "question_set": "evals/ne555.json",
+    "question_set_sha256": "10f39ebc8c3d3e080ebf5f90fb8a08b4ff0f8f3d9ccb4d7b7c14f443b9e22461",
+    "questions_selected": [
+      "ta-range"
+    ],
+    "datasheet": "ne555.pdf",
+    "datasheet_sha256": "742385230f2e9f10b7741b2ec8aa5c26430a757a167f6e1705e75c1c0740860a",
+    "datasheet_pages": 39,
+    "temperature": 0,
+    "num_ctx": 8192,
+    "num_predict": 1024,
+    "idle_timeout_seconds": 120,
+    "deadline_seconds": 300,
+    "passages_top_k": 6,
+    "passages_min_relative": 0.1,
+    "excerpt_budget_chars": 9000,
+    "history": "cleared before each question",
+    "system_prompt_sha256": "9ae9bd9b3a1b62dcf02f1a2059ca401b38300fa0eba84080c500a15eb5458722",
+    "scored_text": "model answer only, completed answers only; checked facts not scored"
+  },
+  "summary": {
+    "correct_value": {
+      "passed": 1,
+      "of": 1,
+      "unverified": 0
+    },
+    "right_page": {
+      "passed": 0,
+      "of": 1,
+      "unverified": 0
+    },
+    "no_warnings": {
+      "passed": 0,
+      "of": 1,
+      "unverified": 0
+    },
+    "no_wrong_claims": {
+      "passed": 1,
+      "of": 1,
+      "unverified": 0
+    },
+    "admits_unknown": {
+      "passed": 0,
+      "of": 0,
+      "unverified": 0
+    }
+  },
+  "outcomes": {
+    "completed": 1
+  },
+  "questions": [
+    {
+      "id": "ta-range",
+      "kind": "value",
+      "question": "What is the recommended operating free-air temperature range for the NE555?",
+      "outcome": "completed",
+      "scores": {
+        "no_warnings": false,
+        "correct_value": true,
+        "right_page": false,
+        "no_wrong_claims": true,
+        "admits_unknown": null
+      },
+      "notes": [
+        "warning: Listed as a datasheet fact but no page is cited: \"MIN 0 °C\""
+      ],
+      "model_answer": "Datasheet facts:\nMIN 0 °C\nMAX 70 °C [ne555.pdf p.4]\n\nReasoning:\nLikely, the NE555 should not be exposed to temperatures outside its recommended operating range for extended periods, as this may affect its reliability and performance. It's also worth noting that the datasheet mentions that data for temperatures less than -40°C and greater than 105°C are applicable for SE555 circuits only, suggesting that the NE555 may not be suitable for such extreme temperatures.\n\nNot verified:\n- The minimum and maximum temperatures for the NE555's storage temperature are not specified in the excerpt.",
+      "checked_facts_not_scored": "Absolute maximum rating: TJ Operating virtual junction temperature: max 150 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, NA555: min -40 °C, max 105 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, NE555: min 0 °C, max 70 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, SA555: min -40 °C, max 85 °C [ne555.pdf p.4]\nRecommended operating condition: TA Operating free-air temperature, SE555: min -55 °C, max 125 °C [ne555.pdf p.4]",
+      "verification_warnings": [
+        "Listed as a datasheet fact but no page is cited: \"MIN 0 °C\""
+      ],
+      "verification_checks": 1,
+      "pages_given_to_model": [
+        "ne555.pdf, p. 4",
+        "ne555.pdf, p. 9",
+        "ne555.pdf, p. 19",
+        "ne555.pdf, p. 18"
+      ],
+      "stop_reason": "end_turn",
+      "seconds": 4.7,
+      "stats": {
+        "seconds_to_first_token": 4.1,
+        "prompt_tokens": 1583,
+        "output_tokens": 127,
+        "prompt_seconds": 0.2,
+        "output_seconds": 0.6,
+        "load_seconds": 1.8
+      }
+    }
+  ]
+}
