@@ -429,6 +429,7 @@ class OllamaChat(LocalChat):
             pages_searched=searched.sources,
             checks=result.checks,
             warnings=result.warnings,
+            unbacked_numbers=result.notes,
             checked_facts=self.checked_facts(question),
             stats=stats,
             first_attempt=first_attempt,

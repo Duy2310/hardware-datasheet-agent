@@ -542,6 +542,8 @@ def copied_excerpts(warnings: list[str]) -> bool:
 class CheckResult:
     checks: int = 0
     warnings: list[str] = field(default_factory=list)
+    # Not errors: numbers in the model's own reasoning that are not in the datasheet.
+    notes: list[str] = field(default_factory=list)
 
 
 def _in_ratings(value: str, unit: str, ratings: list[Rating]) -> bool:
@@ -694,6 +696,18 @@ def check_answer(
         else:
             result.warnings.append(f'{UNCITED_FACT}: "{short}"')
             header_pages = []
+
+    # 5. Numbers in the model's own reasoning ("Likely a 12 V supply is safe"). That is
+    #    advice, often right, so these are notes and never warnings: they must not
+    #    fail an answer or an eval. They tell the user which numbers the datasheet
+    #    text does not back.
+    for line in _section_lines(text, "reasoning"):
+        for m in _VALUE.finditer(_LABEL.sub("", line)):
+            value, unit = m.group(1), m.group(2)
+            if not any(_value_on(value, unit, page) for page in pages.values()) \
+                    and not _in_ratings(value, unit, ratings or []):
+                result.notes.append(f"{m.group(0).strip()} (in the reasoning)")
+    result.notes = list(dict.fromkeys(result.notes))
 
     # Each problem once, in order.
     result.warnings = list(dict.fromkeys(result.warnings))
