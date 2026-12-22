@@ -123,9 +123,16 @@ def values_with_unit(line: str, unit: str) -> list[str]:
     return found
 
 
+# One answer line can hold two claims: "the absolute maximum supply voltage is 18V, and
+# the recommended operating range is 4.5V to 16V". Each clause is matched on its own,
+# so the "recommend" in the second one doesn't hide the first (vcc-absmax, 2026-12-22_003557).
+_CLAUSE_BREAK = re.compile(r"(?<=[.!?;])\s+|,\s+(?:and|but|while|whereas)\s+", re.I)
+
+
 def _rule_lines(text: str, rule: dict) -> list[str]:
     lines = []
-    for line in text.splitlines():
+    clauses = [c for line in text.splitlines() for c in _CLAUSE_BREAK.split(line)]
+    for line in clauses:
         low = line.lower()
         if all(w.lower() in low for w in rule["line_has"]) and not any(
                 w.lower() in low for w in rule.get("line_lacks", [])):
