@@ -167,6 +167,18 @@ def test_quotes_must_be_in_the_datasheet(kt7210, tables):
     assert any("not in the datasheet text" in w for w in made_up.warnings)
 
 
+def test_reasoning_numbers_not_in_datasheet_are_notes_not_warnings(kt7210, tables):
+    # 15 V is on page 4 of the KT7210; 77 mA is nowhere. Neither is a warning.
+    ok = check_answer("Datasheet facts:\nNothing\nReasoning:\n- Likely the supply must stay under 15 V.\n", [kt7210], tables)
+    assert ok.warnings == [] and ok.notes == []
+    advice = check_answer("Datasheet facts:\nNothing\nReasoning:\n- Likely a 12 V supply and 77 mA load, 77 mA again.\n", [kt7210], tables)
+    assert advice.warnings == []
+    assert advice.notes.count("77 mA (in the reasoning)") == 1  # listed once
+    # Numbers under "Datasheet facts" are not notes; the cited-value check handles them.
+    facts = check_answer("Datasheet facts:\n- It draws 77 mA.\nReasoning:\n- Likely fine.\n", [kt7210], tables)
+    assert facts.notes == []
+
+
 # --- in the backends -----------------------------------------------------------
 
 

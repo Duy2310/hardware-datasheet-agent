@@ -185,6 +185,9 @@ def ask(chat: BaseChat, question: str) -> None:
     elif answer.pages_searched:
         print(yellow("Verification: nothing checkable found (no pin number, value or quote "
                      "recognized), so this answer is unverified."))
+    if answer.unbacked_numbers:
+        print(dim("Not from the datasheet text (the model's own advice, check before relying on it): "
+                  + ", ".join(answer.unbacked_numbers)))
     if answer.served_by:
         print(dim(f"(answered by {answer.served_by})"))
     print()

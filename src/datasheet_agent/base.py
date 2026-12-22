@@ -34,6 +34,9 @@ class Answer:
     # checked against the datasheet, and what didn't match (see verify.py).
     checks: int = 0
     warnings: list[str] = field(default_factory=list)
+    # Local backends: numbers in the model's reasoning that the datasheet text doesn't
+    # contain. Advice, not errors, so they never count as warnings.
+    unbacked_numbers: list[str] = field(default_factory=list)
     # Local backends: the pin numbers and ratings code read from the datasheet
     # tables for this question, shown under the answer whatever the model wrote.
     checked_facts: str = ""
