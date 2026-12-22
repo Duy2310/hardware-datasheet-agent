@@ -424,3 +424,20 @@ def test_a_second_run_against_the_same_ollama_is_refused(setup):
         with pytest.raises(OllamaError, match="Another evaluation is already running"):
             run(qpath, pdf, "llama3.2", fake.url, out, echo=lambda s: None)
     run(qpath, pdf, "llama3.2", fake.url, out, echo=lambda s: None)  # free again afterwards
+
+
+def test_absmax_and_recommended_in_one_line_are_checked_separately():
+    # vcc-absmax in 2026-12-22_003557: the right answer scored "unverified" because the
+    # reasoning line also said "recommended", which hid the whole line from the rule.
+    text = ("Datasheet facts:\nVCC Supply voltage: max 20 V [kt7210.pdf p.4]\n\n"
+            "Reasoning:\nLikely, the absolute maximum supply voltage is the damage limit, and the "
+            "recommended operating range is the safe operating area. In this case, the absolute "
+            "maximum supply voltage is 20V, and the recommended operating range is 4.5V to 16V.\n\n"
+            "Not verified:\nNothing")
+    assert score(VALUE_Q, text)["no_wrong_claims"] is True
+
+
+def test_wrong_absmax_in_a_line_that_also_says_recommended_is_caught():
+    text = ("Datasheet facts:\nVCC Supply voltage: max 20 V [kt7210.pdf p.4]\n"
+            "Reasoning:\nThe absolute maximum supply voltage is 25V, and the recommended range is 4.5V to 16V.")
+    assert score(VALUE_Q, text)["no_wrong_claims"] is False
