@@ -50,6 +50,7 @@ from . import __version__
 from .base import Answer
 from .library import DatasheetError, load_datasheet
 from .local import OllamaChat, OllamaError, OllamaTimeout, parse_citations
+from .preflight import DEFAULT_REFERENCE, check as preflight_check, report_lines
 from .prompts import LOCAL_SYSTEM_PROMPT
 from .verify import _names_package, _section_lines, pin_claim_items, reversed_ranges, spell_out_bare_pins, check_answer, find_pin_tables, find_ratings
 
@@ -434,6 +435,9 @@ def _run(chat: OllamaChat, qset_path: Path, pdf: Path, model: str, out_dir: Path
     chat.add_datasheet(sheet)
     names = [row.name for t in chat.pin_tables for row in t.rows]
 
+    pre = preflight_check(pdf, chat.model, chat.base_url, DEFAULT_REFERENCE)
+    echo("\n".join(report_lines(pre)))
+
     started = datetime.now(timezone.utc)
     records: list[dict] = []
     result = {
@@ -447,6 +451,7 @@ def _run(chat: OllamaChat, qset_path: Path, pdf: Path, model: str, out_dir: Path
         },
         "code": {"package_version": __version__, **git_state(),
                  "python": platform.python_version(), "platform": platform.platform()},
+        "preflight": pre,
         "settings": {
             "question_set": str(qset_path).replace("\\", "/"),
             "question_set_sha256": _sha256(qset_bytes),

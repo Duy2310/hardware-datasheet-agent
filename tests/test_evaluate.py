@@ -173,6 +173,7 @@ def test_run_scores_and_saves_results(setup):
     assert path.parent == out and "kt7210_llama3.2" in path.name
     assert saved["run"]["model"] == "llama3.2" and saved["run"]["backend"] == "ollama"
     assert saved["code"]["commit"]
+    assert saved["preflight"]["ollama_version"] == "0.40.25" and "warnings" in saved["preflight"]
     s = saved["settings"]
     assert s["temperature"] == 0 and s["datasheet"] == DOC and len(s["datasheet_sha256"]) == 64
     assert s["scored_text"].startswith("model answer only")
