@@ -51,7 +51,7 @@ from .base import Answer
 from .library import DatasheetError, load_datasheet
 from .local import OllamaChat, OllamaError, OllamaTimeout, parse_citations
 from .prompts import LOCAL_SYSTEM_PROMPT
-from .verify import _names_package, _section_lines, pin_claim_items, reversed_ranges, check_answer, find_pin_tables, find_ratings
+from .verify import _names_package, _section_lines, pin_claim_items, reversed_ranges, spell_out_bare_pins, check_answer, find_pin_tables, find_ratings
 
 CRITERIA = ("correct_value", "right_page", "no_warnings", "no_wrong_claims", "admits_unknown")
 LABELS = {
@@ -202,7 +202,7 @@ def score_answer(q: dict, answer: Answer, document: str, pin_names: list[str],
                       or (m := _BARE_NUMBER.match(l)) and m.group(1) == expect]
         s.results["correct_value"] = bool(good_lines)
         s.results["right_page"] = any(cites_page(l, document, q["page"]) for l in good_lines)
-        items = pin_claim_items(claims, name, pin_names)
+        items = pin_claim_items(spell_out_bare_pins(claims, pin_names, q["question"]), name, pin_names)
         wrong = sorted({n for n, c in items if not _claim_ok(str(n), c, q, asked)})
         s.results["no_wrong_claims"] = UNVERIFIED if not items else not wrong
         s.notes += [f"wrong claim: {name} is pin {n}" for n in wrong]

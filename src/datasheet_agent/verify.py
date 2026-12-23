@@ -567,6 +567,22 @@ def _variants_named(sentence: str, rows: list[Rating]) -> set[str]:
     return {v for v in known if re.search(rf"(?<![\w]){re.escape(v)}(?![\w])", sentence, re.I)}
 
 
+_BARE_FACT = re.compile(r"^[\s\-*•]*(\d+)\s*(?:\[[^\]]*\][\s.]*)?$")
+
+
+def spell_out_bare_pins(text: str, pin_names: list[str], question: str) -> str:
+    """A fact line that is only a number and a citation ("4 [ne555.pdf p.3]") answers
+    the pin the question names, if it names exactly one: add "RESET is pin 4" for it
+    so the pin check sees it. Without this the answer is never checked (0 checks)."""
+    names = {n for n in pin_names if _name_pattern(n).search(question)}
+    if len(names) != 1:
+        return text
+    name = next(iter(names))
+    extra = [f"{name} is pin {m.group(1)}" for l in _section_lines(text, "datasheet facts")
+             if (m := _BARE_FACT.match(l))]
+    return text + "\n" + "\n".join(extra) if extra else text
+
+
 def check_answer(
     text: str,
     sheets: list[Datasheet],
@@ -579,6 +595,7 @@ def check_answer(
     With the question, a pin number from another package column than the one the
     question names is a warning too, unless its line names that other package."""
     result = CheckResult()
+    pin_text = spell_out_bare_pins(text, [r.name for t in tables for r in t.rows], question) if question else text
     pages = {(s.title.lower(), n): _norm(t) for s in sheets for n, t in enumerate(s.pages, start=1)}
     titles = {s.title.lower(): s.title for s in sheets}
 
@@ -588,7 +605,7 @@ def check_answer(
     for table in tables:
         asked_cols = columns_named(question, table) if question else []
         for row in table.rows:
-            for claimed, context in pin_claim_items(text, row.name, [r.name for r in table.rows]):
+            for claimed, context in pin_claim_items(pin_text, row.name, [r.name for r in table.rows]):
                 result.checks += 1
                 named = columns_named(context, table)
                 cols = named or asked_cols
