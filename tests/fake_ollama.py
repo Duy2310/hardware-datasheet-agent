@@ -25,6 +25,8 @@ class FakeOllama:
         self.word_delay = 0.0
         self.stall_after: int | None = None
         self.done_reason = "stop"
+        self.cut_after: int | None = None  # send that many words, then close without "done"
+        self.garbage_after: int | None = None  # send that many words, then a non-JSON line
         self.requests: list[dict] = []
         self.disconnects = 0  # streams the client closed before the end
         self._closing = threading.Event()
@@ -69,6 +71,12 @@ class FakeOllama:
                 self.end_headers()
                 try:
                     for i, line in enumerate(lines):
+                        if fake.cut_after is not None and i >= fake.cut_after:
+                            return
+                        if fake.garbage_after is not None and i >= fake.garbage_after:
+                            self.wfile.write(b"<html>502 Bad Gateway</html>\n")
+                            self.wfile.flush()
+                            return
                         if fake.stall_after is not None and i >= fake.stall_after:
                             fake._closing.wait(30)  # a stalled stream: nothing more is sent
                             return
