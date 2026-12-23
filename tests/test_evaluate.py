@@ -64,6 +64,19 @@ def test_number_first_pin_answer_is_scored():
     assert r["correct_value"] is True and r["right_page"] is True and r["no_wrong_claims"] is True
 
 
+def test_bare_pin_number_line_answers_the_pin_question():
+    # pin-reset-d on 2026-12-23 (laptop): model_answer was just "4 [ne555.pdf p.3]"
+    # and scored correct_value 0, right_page 0.
+    r = score(PIN_Q, "Datasheet facts:\n4 [kt7210.pdf p.3]")
+    assert r["correct_value"] is True and r["right_page"] is True
+    # the other criteria get a real pass/fail too, not "unverified"
+    assert r["no_wrong_claims"] is True
+    assert score(PIN_Q, "Datasheet facts:\n10 [kt7210.pdf p.3]")["no_wrong_claims"] is False
+    # a bare wrong number, or a right number on the wrong page, still fails
+    assert score(PIN_Q, "Datasheet facts:\n10 [kt7210.pdf p.3]")["correct_value"] is False
+    assert score(PIN_Q, "Datasheet facts:\n4 [kt7210.pdf p.4]")["right_page"] is False
+
+
 def test_right_value_with_a_contradiction_is_caught():
     # The right pin is there, but so is a wrong one, and verify.py may say nothing.
     r = score(PIN_Q, "Datasheet facts:\n- RESET is pin 4 [kt7210.pdf p.3]\n"

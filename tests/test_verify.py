@@ -609,3 +609,12 @@ def test_a_pasted_page_counts_as_copied_excerpts(kt7210, tables):
 ])
 def test_ordinary_answers_are_not_copied_excerpts(kt7210, tables, answer):
     assert not copied_excerpts(check_answer(answer, [kt7210], tables).warnings)
+
+
+def test_bare_pin_number_fact_is_checked(kt7210, tables):
+    # pin-reset-d on 2026-12-23: "4 [ne555.pdf p.3]" was never checked (0 checks).
+    q = "On the KT7210C in the D (SOIC) package, which pin number is RESET?"
+    ok = check_answer("Datasheet facts:\n4 [kt7210.pdf p.3]", [kt7210], tables, question=q)
+    assert ok.checks == 1 and not ok.warnings
+    bad = check_answer("Datasheet facts:\n3 [kt7210.pdf p.3]", [kt7210], tables, question=q)
+    assert bad.checks == 1 and bad.warnings
