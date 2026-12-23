@@ -67,6 +67,8 @@ DEFAULT_OUT = Path("evals/results")
 
 _VALUE = re.compile(r"(?<![\w.])[±+\-–−]?(\d+(?:\.\d+)?)\s*(mV|V|mA|µA|uA|A|°C|ºC)(?![\w])")
 _PIN_NUM = r"\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(\d+)\b"
+# A fact line that is only a number and a citation: "4 [ne555.pdf p.3]".
+_BARE_NUMBER = re.compile(r"^[\s\-*•]*(\d+)\s*(?:\[[^\]]*\][\s.]*)?$")
 _EMPTY = {"", "nothing", "none", "n/a", "-", "nothing.", "none."}
 
 
@@ -192,9 +194,12 @@ def score_answer(q: dict, answer: Answer, document: str, pin_names: list[str],
     if q["kind"] == "pin":
         name, expect = q["pin"], q["expect_pin"]
         asked = asked_package(q["question"])
+        # A bare "4 [doc p.3]" under a question that names the pin answers that
+        # question (llama3.2 writes this for pin-reset-d on 2026-12-23).
         good_lines = [l for l in facts
                       if any(str(n) == expect and _claim_ok(str(n), c, q, asked)
-                             for n, c in pin_claim_items(l, name, pin_names))]
+                             for n, c in pin_claim_items(l, name, pin_names))
+                      or (m := _BARE_NUMBER.match(l)) and m.group(1) == expect]
         s.results["correct_value"] = bool(good_lines)
         s.results["right_page"] = any(cites_page(l, document, q["page"]) for l in good_lines)
         items = pin_claim_items(claims, name, pin_names)
