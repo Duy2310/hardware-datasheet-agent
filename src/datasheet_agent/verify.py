@@ -181,6 +181,29 @@ def requested_columns(question: str, table: PinTable) -> list[int]:
             if any(_names_package(question, n) for n in _column_names(col))]
 
 
+_ASKED_PACKAGE = re.compile(r"\b(?:in|on|for)\s+the\s+([A-Z][A-Za-z0-9-]*(?:\s*\([^)]*\))?)\s+package\b")
+
+
+def question_package(question: str) -> str | None:
+    """The package a question names ('D (SOIC)' in 'on the LM358 in the D (SOIC) package'), if any."""
+    m = _ASKED_PACKAGE.search(question)
+    return m.group(1) if m else None
+
+
+def package_unmatched(question: str, table: PinTable, row: PinRow) -> str | None:
+    """The package the question names when the table cannot say which column is it
+    and the columns disagree for this pin; None if the pin number is unambiguous.
+
+    LM358 (evals/results/received, 2026-12-24 21:38): the header was not read, columns
+    were 'column 1' (20-pin LCCC) and 'column 2' (8-pin), and a question about the D
+    package got pin 20 for V+ and 17 for OUT2, which the pin check passed because
+    those numbers are in the row."""
+    package = question_package(question)
+    if not package or requested_columns(question, table):
+        return None
+    return package if len({n for n in row.numbers if n}) > 1 else None
+
+
 def _asked_packages(question: str, column: str) -> list[str]:
     """The packages of a column the question names: 'P (PDIP)' from the column
     'D (SOIC), P (PDIP), PS (SO)' for a question about the P (PDIP) package."""
@@ -212,6 +235,17 @@ def _package_line(table: PinTable, row: PinRow, cols: list[int], question: str) 
     return " ".join(facts) + f" [{table.document} p.{table.page}]"
 
 
+def _unmatched_line(table: PinTable, row: PinRow, question: str) -> str:
+    """Said instead of a list of numbers when the question's package matches no column:
+    given 'pin 20 (column 1 package); pin 8 (column 2 package)' llama3.2 picked column 1."""
+    package = package_unmatched(question, table, row)
+    if not package:
+        return ""
+    return (f"{row.name}: the pin table on [{table.document} p.{table.page}] lists more than one "
+            f"pin number, but it could not be matched to the {package} package, so the number "
+            f"for that package is not known. Do not guess one.")
+
+
 def pin_facts(question: str, tables: list[PinTable]) -> str:
     """Pin facts for the question, as text for the model or the user. '' if none apply.
 
@@ -230,7 +264,8 @@ def pin_facts(question: str, tables: list[PinTable]) -> str:
         rows = by_table.get(id(table))
         if rows:
             cols = requested_columns(question, table)
-            lines = "\n".join(_package_line(table, r, cols, question) if cols else table.describe(r)
+            lines = "\n".join(_package_line(table, r, cols, question) if cols
+                              else _unmatched_line(table, r, question) or table.describe(r)
                               for r in rows)
             blocks.append(f"From the pin table on [{table.document} p.{table.page}]:\n{lines}")
     return "\n\n".join(blocks)
@@ -614,6 +649,14 @@ def check_answer(
                 expected = {int(row.numbers[i]) for i in cols if i < len(row.numbers) and row.numbers[i]}
                 if not cols:
                     expected = row.all_numbers
+                if not cols and question and package_unmatched(question, table, row):
+                    package = question_package(question)
+                    result.warnings.append(
+                        f"The answer says {row.name} is pin {claimed}, but the pin table on "
+                        f"{table.document} p.{table.page} lists more than one number for {row.name} "
+                        f"and could not be matched to the {package} package, so {claimed} is not confirmed."
+                    )
+                    continue
                 if claimed in expected:
                     result.pin_confirmed += 1
                     continue

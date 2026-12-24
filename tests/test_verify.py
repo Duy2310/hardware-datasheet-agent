@@ -673,3 +673,40 @@ def test_untouched_answer_has_no_unedited_copy(ollama, kt7210):
     chat = OllamaChat(base_url=ollama.url)
     chat.add_datasheet(kt7210)
     assert chat.ask("Which pin is RESET?").unedited_text is None
+
+
+# --- LM358, 2026-12-24 21:38: header not read, so "column 1/2" matched no asked package ---
+
+LM358_LIKE = """Pin Functions
+NAME NO. I/O DESCRIPTION
+OUT1 2 1 O Output
+OUT2 17 7 O Output
+V+ 20 8 — Positive (highest) supply
+IN1+ 5 3 I Noninverting input
+"""
+
+
+def _lm358_table():
+    table = parse_pin_table(LM358_LIKE, "lm358.pdf", 3)
+    assert table.columns == ["column 1", "column 2"]
+    return table
+
+
+def test_unmatched_package_gives_no_number_to_pick():
+    q = "On the LM358 in the P (PDIP) package, which pin number is OUT2?"
+    facts = pin_facts(q, [_lm358_table()])
+    assert "not known" in facts and "17" not in facts and "column 1" not in facts
+
+
+def test_unmatched_package_pin_is_not_confirmed():
+    table = _lm358_table()
+    q = "On the LM358 in the D (SOIC) package, which pin number is V+, the positive supply?"
+    for answer in ("V+ is pin 20 in the D (SOIC) package [lm358.pdf p.3].", "V+ is pin 8 [lm358.pdf p.3]."):
+        r = check_answer(answer, [], [table], question=q)
+        assert r.pin_confirmed == 0 and len(r.warnings) == 1 and "could not be matched" in r.warnings[0]
+
+
+def test_unambiguous_pin_still_checked_when_columns_unmatched():
+    table = parse_pin_table(LM358_LIKE.replace("OUT1 2 1", "OUT1 4 4"), "lm358.pdf", 3)
+    q = "On the LM358 in the D (SOIC) package, which pin number is OUT1?"
+    assert check_answer("OUT1 is pin 4 [lm358.pdf p.3].", [], [table], question=q).pin_confirmed == 1
