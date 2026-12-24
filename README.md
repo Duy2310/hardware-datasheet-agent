@@ -162,6 +162,13 @@ datasheet can't answer. With Ollama running and your copy of the datasheet at
 python -m datasheet_agent.evaluate --model llama3.2
 ```
 
+To test several datasheets in one run, list their question sets in
+`evals/suite.json` and run `python -m datasheet_agent.evaluate --suite evals/suite.json --model llama3.2`.
+Each datasheet has its own PDF and questions (every set must include a question the
+datasheet doesn't answer, to test refusal), gets its normal results file, and one
+suite file adds per-datasheet and combined totals. A set whose PDF isn't there yet is
+skipped and listed, never counted as a pass. See `evals/TEMPLATE.md` to add one.
+
 Useful options: `--only 5` (or `--only pin-reset-fk`) asks just that question;
 `--deadline 300` and `--idle-timeout 120` give up on a question that takes longer in
 total, or sends nothing for that long; `--num-predict 1024` caps the answer length.
