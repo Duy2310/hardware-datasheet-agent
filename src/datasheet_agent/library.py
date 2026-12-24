@@ -63,11 +63,18 @@ class Datasheet:
 
 def load_datasheet(path: str | Path) -> Datasheet:
     p = Path(path).expanduser()
+    if p.is_dir():
+        raise DatasheetError(f"{p} is a folder, not a PDF. Give a .pdf file, or use a glob like {p / '*.pdf'}")
     if not p.is_file():
         raise DatasheetError(f"No such file: {p}")
     if p.suffix.lower() != ".pdf":
         raise DatasheetError(f"Not a PDF: {p.name}")
-    raw = p.read_bytes()
+    try:
+        raw = p.read_bytes()
+    except OSError as e:  # permission denied, file locked by another program, disk error
+        raise DatasheetError(f"Can't read {p.name}: {e.strerror or e}. Is it open in another program?") from e
+    if not raw:
+        raise DatasheetError(f"{p.name} is empty (0 bytes). Was the download or copy interrupted?")
     if not raw.startswith(PDF_MAGIC):
         raise DatasheetError(f"{p.name} does not look like a PDF file")
     return Datasheet(path=p.resolve(), data=raw)

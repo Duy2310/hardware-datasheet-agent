@@ -223,11 +223,23 @@ class OllamaChat(LocalChat):
         try:
             with urllib.request.urlopen(f"{self.base_url}/api/tags", timeout=3) as r:
                 data = json.load(r)
-        except (urllib.error.URLError, OSError, ValueError) as e:
+        except urllib.error.HTTPError as e:
+            raise OllamaError(
+                f"{self.base_url} answered HTTP {e.code} to /api/tags. Is that address really Ollama "
+                "(check --ollama-url or $OLLAMA_HOST)?"
+            ) from e
+        except ValueError as e:  # JSON error: something answered, but not Ollama
+            raise OllamaError(
+                f"{self.base_url} answered, but not like Ollama (no JSON model list). "
+                "Check --ollama-url or $OLLAMA_HOST: another program may be using that port."
+            ) from e
+        except (urllib.error.URLError, OSError) as e:
             raise OllamaError(
                 f"Can't reach Ollama at {self.base_url}. Install it from https://ollama.com "
                 "and make sure it's running, or use --backend mock."
             ) from e
+        if not isinstance(data, dict):
+            raise OllamaError(f"{self.base_url} answered, but not like Ollama (unexpected model list).")
         return [m.get("name", "") for m in data.get("models", [])]
 
     def choose_model(self) -> str | None:

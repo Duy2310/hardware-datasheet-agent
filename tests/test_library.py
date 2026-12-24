@@ -46,3 +46,26 @@ def test_expand_paths(make_pdf, tmp_path, monkeypatch):
     # Globs ignore case on every system, as Windows always did (this failed there).
     if sys.version_info >= (3, 12):
         assert [p.name for p in expand_paths(["*.pdf", "a.pdf"])] == ["a.pdf", "b.PDF"]
+
+
+def test_folder_gets_its_own_message(tmp_path):
+    (tmp_path / "sheets.pdf").mkdir()  # even a folder named like a PDF
+    with pytest.raises(DatasheetError, match="is a folder, not a PDF"):
+        load_datasheet(tmp_path / "sheets.pdf")
+
+
+def test_empty_file_gets_its_own_message(tmp_path):
+    (tmp_path / "empty.pdf").write_bytes(b"")
+    with pytest.raises(DatasheetError, match="is empty .0 bytes"):
+        load_datasheet(tmp_path / "empty.pdf")
+
+
+def test_unreadable_file_gets_its_own_message(tmp_path, monkeypatch):
+    (tmp_path / "locked.pdf").write_bytes(b"%PDF-1.4")
+
+    def deny(self):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(type(tmp_path), "read_bytes", deny)
+    with pytest.raises(DatasheetError, match=r"Can't read locked.pdf: Permission denied.*another program"):
+        load_datasheet(tmp_path / "locked.pdf")
