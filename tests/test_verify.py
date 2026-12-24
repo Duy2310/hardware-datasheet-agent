@@ -749,3 +749,61 @@ def test_lm358_questions_use_the_right_column():
     wrong = check_answer("V+ is pin 20 in the D (SOIC) package [lm358.pdf p.3].", [], tables, question=q)
     assert wrong.warnings and "LCCC" in wrong.warnings[0]
     assert check_answer("V+ is pin 8 [lm358.pdf p.3].", [], tables, question=q).pin_confirmed == 1
+
+
+# --- SN74HC595 page 3 (Duy's pypdf output, 2026-12-24 23:44): first column is SOIC/PDIP, second is LCCC,
+# the reverse of LM358, and the header is a lone NAME line followed by wrapped package lines ---
+
+SN74HC595_PAGE3 = """5 Pin Configuration and Functions
+Table 5-1. Pin Functions
+PIN
+I/O(1) DESCRIPTION
+NAME
+SOIC, PDIP,
+SO, CDIP,
+SSOP, or
+TSSOP
+LCCC
+GND 8 10 — Ground Pin
+OE 13 17 I Output Enable
+QA 15 19 O QA Output
+QB 1 2 O QB Output
+QC 2 3 O QC Output
+RCLK 12 14 I RCLK Input
+SRCLR 10 13 I SRCLR Input
+NC —
+1
+— No Connection
+16
+11
+16
+VCC — 20 — Power Pin
+(1) Signal Types: I = Input, O = Output, I/O = Input or Output.
+"""
+
+
+def test_sn74hc595_header_is_read_in_its_own_order():
+    table = parse_pin_table(SN74HC595_PAGE3, "sn74hc595.pdf", 3)
+    assert table.columns == ["SOIC, PDIP, SO, CDIP, SSOP, TSSOP", "LCCC"]
+    assert table.get("RCLK").numbers == ("12", "14")
+
+
+def test_sn74hc595_questions_use_the_right_column():
+    tables = [parse_pin_table(SN74HC595_PAGE3, "sn74hc595.pdf", 3)]
+    n = pin_facts("On the SN74HC595 in the N (PDIP) package, which pin number is QB?", tables)
+    assert "QB is pin 1 on the PDIP package" in n
+    d = pin_facts("On the SN74HC595 in the D (SOIC) package, which pin number is RCLK?", tables)
+    assert "RCLK is pin 12 on the SOIC package" in d and "14" not in d
+    fk = pin_facts("On the SN54HC595 in the FK (LCCC) package, which pin number is SRCLR?", tables)
+    assert "SRCLR is pin 13 on the LCCC package" in fk
+    q = "On the SN74HC595 in the D (SOIC) package, which pin number is RCLK?"
+    assert check_answer("RCLK is pin 12 [sn74hc595.pdf p.3].", [], tables, question=q).pin_confirmed == 1
+    assert check_answer("RCLK is pin 14 [sn74hc595.pdf p.3].", [], tables, question=q).warnings
+
+
+def test_lm358_out1_soic_is_pin_1_not_the_lccc_pin():
+    tables = [parse_pin_table(LM358_PAGE3, "lm358.pdf", 3)]
+    q = "On the LM358 in the D (SOIC) package, which pin number is OUT1, the output of the first amplifier?"
+    assert "OUT1 is pin 1 on the SOIC package" in pin_facts(q, tables)
+    assert check_answer("OUT1 is pin 1 [lm358.pdf p.3].", [], tables, question=q).pin_confirmed == 1
+    assert check_answer("OUT1 is pin 2 [lm358.pdf p.3].", [], tables, question=q).warnings
