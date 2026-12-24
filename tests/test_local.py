@@ -221,3 +221,39 @@ def test_the_model_sees_no_section_number_before_the_pin_table(make_pdf):
     prompt = chat.build_messages(q, chat.find_passages(q))[-1]["content"]
     assert "Pin Configuration and Functions" in prompt
     assert "4 Pin Configuration" not in prompt
+
+
+def _server(status: int, body: bytes):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def test_something_else_on_the_port_gets_its_own_message():
+    srv = _server(200, b"<html>hello</html>")
+    try:
+        with pytest.raises(OllamaError, match="answered, but not like Ollama"):
+            OllamaChat(base_url=f"http://127.0.0.1:{srv.server_port}").installed_models()
+    finally:
+        srv.shutdown()
+
+
+def test_http_error_gets_its_own_message():
+    srv = _server(404, b"nope")
+    try:
+        with pytest.raises(OllamaError, match="answered HTTP 404"):
+            OllamaChat(base_url=f"http://127.0.0.1:{srv.server_port}").installed_models()
+    finally:
+        srv.shutdown()
