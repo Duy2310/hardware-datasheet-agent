@@ -544,6 +544,8 @@ class CheckResult:
     warnings: list[str] = field(default_factory=list)
     # Not errors: numbers in the model's own reasoning that are not in the datasheet.
     notes: list[str] = field(default_factory=list)
+    # Pin claims that matched the pin table (a subset of `checks`).
+    pin_confirmed: int = 0
 
 
 def _in_ratings(value: str, unit: str, ratings: list[Rating]) -> bool:
@@ -613,6 +615,7 @@ def check_answer(
                 if not cols:
                     expected = row.all_numbers
                 if claimed in expected:
+                    result.pin_confirmed += 1
                     continue
                 if claimed not in row.all_numbers:
                     where = "; ".join(table.describe(row).split(": ", 1)[1].split(". ")[:1])
@@ -729,3 +732,47 @@ def check_answer(
     # Each problem once, in order.
     result.warnings = list(dict.fromkeys(result.warnings))
     return result
+
+
+#: Reasoning or "Not verified" text that doubts a pin number the pin table gives.
+#: llama3.2 wrote these next to a correct, checked pin in every full run: "the
+#: datasheet only confirms the pin number for the FK package, not the SE555"
+#: (pin-reset-fk, evals/results/2026-12-20_225351 to 2026-12-22_003557) and
+#: "the datasheet does not specify a pin number for RESET in the FK (LCCC) package"
+#: (pin-reset-d, 2026-12-19_015559).
+_PIN_DOUBT = re.compile(
+    r"\b(does\s+not|doesn't|did\s+not)\s+(?:explicitly\s+)?(?:specify|provide|state|give|list|confirm)\b"
+    r"|\bonly\s+confirms\b|\bnot\s+(?:explicitly\s+)?(?:specified|provided|stated|confirmed)\b"
+    r"|\bnot\s+safe\s+to\s+assume\b|\bshould\s+not\s+assume\b"
+    r"|\bindeed\s+has\b", re.I)
+_PIN_WORDS = re.compile(r"\bpins?(?:out)?\b", re.I)
+
+
+def drop_pin_doubts(text: str, result: CheckResult) -> str:
+    """Remove sentences from "Reasoning" and "Not verified" that doubt a pin number
+    the answer gave and the pin table confirmed. Only when every pin claim in the
+    answer matched the table (no warnings, at least one match): then the doubt is
+    the model contradicting a fact that code checked. Other sentences stay."""
+    if result.pin_confirmed < 1 or result.warnings:
+        return text
+    out, section = [], ""
+    for line in text.splitlines():
+        head = line.strip().strip("*#: ").lower()
+        if head in _HEADINGS:
+            section = head
+            out.append(line)
+            continue
+        if section in ("reasoning", "not verified") and _PIN_WORDS.search(line):
+            bullet = re.match(r"\s*[-*•]?\s*", line).group(0)
+            sentences = re.split(r"(?<=[.!?])\s+", line[len(bullet):])
+            kept = [x for x in sentences if not (_PIN_WORDS.search(x) and _PIN_DOUBT.search(x))]
+            if len(kept) != len(sentences):
+                body = " ".join(kept).strip()
+                # "Likely," alone is what is left of a line that was all doubt.
+                if re.fullmatch(r"(?:likely|in general)[,:]?", body, re.I):
+                    body = ""
+                if not body:
+                    continue
+                line = bullet + body
+        out.append(line)
+    return "\n".join(out)

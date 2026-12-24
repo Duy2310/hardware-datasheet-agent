@@ -31,6 +31,7 @@ from .verify import (
     Rating,
     check_answer,
     copied_excerpts,
+    drop_pin_doubts,
     find_pin_tables,
     find_ratings,
     mentioned_pins,
@@ -435,6 +436,11 @@ class OllamaChat(LocalChat):
             text, done_reason = self._generate(self.build_messages(question, passages, retry=True),
                                                on_text, stats)
             result = check_answer(text, self.datasheets, self.pin_tables, self.ratings, question)
+        unedited = None
+        cleaned = drop_pin_doubts(text, result)
+        if cleaned != text:
+            unedited, text = text, cleaned
+            result = check_answer(text, self.datasheets, self.pin_tables, self.ratings, question)
         self.turns.append((question, text))
 
         shown = {(p.document, p.page) for p in passages}
@@ -463,6 +469,7 @@ class OllamaChat(LocalChat):
             checked_facts=self.checked_facts(question),
             stats=stats,
             first_attempt=first_attempt,
+            unedited_text=unedited,
         )
 
 
