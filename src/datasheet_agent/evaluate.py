@@ -538,6 +538,7 @@ def _run(chat: OllamaChat, qset_path: Path, pdf: Path, model: str, out_dir: Path
                     "stats": answer.stats,
                     "retried": first is not None,
                     **({"first_attempt": first} if first else {}),
+                    **({"unedited_model_answer": answer.unedited_text} if answer.unedited_text else {}),
                 })
         last = records[-1]
         if last.get("retried"):

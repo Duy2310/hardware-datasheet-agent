@@ -46,6 +46,8 @@ class Answer:
     # Ollama: the first answer, when it pasted excerpts instead of answering and the
     # question was asked again ({"text": ..., "warnings": [...]}); None otherwise.
     first_attempt: dict | None = None
+    #: What the model wrote, when `text` had doubts about a checked pin number removed.
+    unedited_text: str | None = None
 
 
 class SourceIndex:

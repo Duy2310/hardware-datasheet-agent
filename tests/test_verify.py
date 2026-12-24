@@ -618,3 +618,58 @@ def test_bare_pin_number_fact_is_checked(kt7210, tables):
     assert ok.checks == 1 and not ok.warnings
     bad = check_answer("Datasheet facts:\n3 [kt7210.pdf p.3]", [kt7210], tables, question=q)
     assert bad.checks == 1 and bad.warnings
+
+
+# --- doubt about a checked pin number --------------------------------------------
+
+# Reasoning that llama3.2 wrote next to a correct pin (evals/results/2026-12-22_003557,
+# pin-reset-fk; 2026-12-19_015559, pin-reset-d).
+DOUBTING = """Datasheet facts:
+- RESET is pin 4 on the D (SOIC) package. [kt7210.pdf p.3]
+Reasoning:
+- Likely, the user should be aware that RESET is active low. The datasheet does not specify a pin number for RESET in the FN (LCC) package, so the user should not assume it is pin 10.
+- Likely, the user should verify that the FN package indeed has a pin 10, as the datasheet only confirms the pin number for the D package.
+Not verified:
+- Nothing"""
+
+
+def test_doubt_about_a_confirmed_pin_is_removed(kt7210, tables):
+    from datasheet_agent.verify import drop_pin_doubts
+    result = check_answer(DOUBTING, [kt7210], tables, question="Which pin is RESET on the D package?")
+    assert result.pin_confirmed >= 1 and result.warnings == []
+    cleaned = drop_pin_doubts(DOUBTING, result)
+    assert cleaned == """Datasheet facts:
+- RESET is pin 4 on the D (SOIC) package. [kt7210.pdf p.3]
+Reasoning:
+- Likely, the user should be aware that RESET is active low.
+Not verified:
+- Nothing"""
+
+
+def test_doubt_stays_when_the_pin_was_not_confirmed(kt7210, tables):
+    from datasheet_agent.verify import drop_pin_doubts
+    wrong = DOUBTING.replace("RESET is pin 4 on", "RESET is pin 18 on")
+    result = check_answer(wrong, [kt7210], tables, question="Which pin is RESET on the D package?")
+    assert result.warnings and drop_pin_doubts(wrong, result) == wrong
+    # No pin claim at all: nothing was checked, so nothing is removed.
+    none = "Datasheet facts:\n- Nothing found.\nReasoning:\n- Likely the datasheet does not specify a pin."
+    assert drop_pin_doubts(none, check_answer(none, [kt7210], tables)) == none
+
+
+def test_ollama_answer_loses_doubt_about_a_checked_pin_and_keeps_the_original(ollama, kt7210):
+    ollama.reply = DOUBTING
+    chat = OllamaChat(base_url=ollama.url)
+    chat.add_datasheet(kt7210)
+    answer = chat.ask("Which pin is RESET on the D package?")
+    assert "does not specify" not in answer.text and "indeed has" not in answer.text
+    assert "RESET is pin 4" in answer.text and "active low" in answer.text
+    assert answer.unedited_text == DOUBTING
+    assert answer.warnings == []
+    assert chat.turns[-1][1] == answer.text  # later turns see the cleaned answer
+
+
+def test_untouched_answer_has_no_unedited_copy(ollama, kt7210):
+    ollama.reply = "Datasheet facts:\n- RESET is pin 4 [kt7210.pdf p.3]\nReasoning:\n- Likely noise resets it.\nNot verified:\n- Nothing"
+    chat = OllamaChat(base_url=ollama.url)
+    chat.add_datasheet(kt7210)
+    assert chat.ask("Which pin is RESET?").unedited_text is None
