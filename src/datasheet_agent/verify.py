@@ -24,7 +24,7 @@ from .search import tokenize
 # --- pin tables --------------------------------------------------------------
 
 _PIN_PAGE = re.compile(r"pin\s+(functions|descriptions?|configuration|assignments?)", re.I)
-_NAME = re.compile(r"^[A-Z][A-Z0-9_/+]{0,10}$")
+_NAME = re.compile(r"^[A-Z][A-Z0-9_/+\u2212\u2013-]{0,10}$")  # IN1−, V−
 _NUM = re.compile(r"^\d{1,3},?$")
 _DASH = {"—", "–", "-", "--"}
 # Not pin names, even though they look like one in a table row.
@@ -64,8 +64,29 @@ class PinTable:
         return f"{text}. {row.description}" if row.description else text + "."
 
 
+def _one_line_header(lines: list[str], ncols: int) -> list[str] | None:
+    """'NAME LCCC(1) SOIC, SOT23-8, VSSOP, CDIP, PDIP, SO, TSSOP, CFP(1)' (LM358, p.3):
+    every package of a column but the last ends in a comma, and a column ends at the first
+    word without one. Footnote marks like '(1)' are dropped."""
+    for line in lines:
+        tokens = line.split()
+        if len(tokens) < 3 or tokens[0].upper() != "NAME":
+            continue
+        groups: list[list[str]] = [[]]
+        for tok in tokens[1:]:
+            groups[-1].append(re.sub(r"\(\d\)$", "", tok))
+            if not tok.endswith(","):
+                groups.append([])
+        columns = [" ".join(g).rstrip(",") for g in groups if g]
+        return columns if len(columns) == ncols else None
+    return None
+
+
 def _header_columns(lines: list[str], ncols: int) -> list[str]:
     """Package names from the table header ('D (SOIC),' 'P (PDIP),' ... 'FK (LCCC)')."""
+    one_line = _one_line_header(lines, ncols)
+    if one_line:
+        return one_line
     start = next((i for i, l in enumerate(lines) if l.strip().upper() in ("NO.", "NO", "PIN NO.")), None)
     if start is None:
         return [f"column {i + 1}" for i in range(ncols)]
