@@ -673,3 +673,79 @@ def test_untouched_answer_has_no_unedited_copy(ollama, kt7210):
     chat = OllamaChat(base_url=ollama.url)
     chat.add_datasheet(kt7210)
     assert chat.ask("Which pin is RESET?").unedited_text is None
+
+
+# --- LM358, 2026-12-24 21:38: header not read, so "column 1/2" matched no asked package ---
+
+LM358_LIKE = """Pin Functions
+NAME NO. I/O DESCRIPTION
+OUT1 2 1 O Output
+OUT2 17 7 O Output
+V+ 20 8 — Positive (highest) supply
+IN1+ 5 3 I Noninverting input
+"""
+
+
+def _lm358_table():
+    table = parse_pin_table(LM358_LIKE, "lm358.pdf", 3)
+    assert table.columns == ["column 1", "column 2"]
+    return table
+
+
+def test_unmatched_package_gives_no_number_to_pick():
+    q = "On the LM358 in the P (PDIP) package, which pin number is OUT2?"
+    facts = pin_facts(q, [_lm358_table()])
+    assert "not known" in facts and "17" not in facts and "column 1" not in facts
+
+
+def test_unmatched_package_pin_is_not_confirmed():
+    table = _lm358_table()
+    q = "On the LM358 in the D (SOIC) package, which pin number is V+, the positive supply?"
+    for answer in ("V+ is pin 20 in the D (SOIC) package [lm358.pdf p.3].", "V+ is pin 8 [lm358.pdf p.3]."):
+        r = check_answer(answer, [], [table], question=q)
+        assert r.pin_confirmed == 0 and len(r.warnings) == 1 and "could not be matched" in r.warnings[0]
+
+
+def test_unambiguous_pin_still_checked_when_columns_unmatched():
+    table = parse_pin_table(LM358_LIKE.replace("OUT1 2 1", "OUT1 4 4"), "lm358.pdf", 3)
+    q = "On the LM358 in the D (SOIC) package, which pin number is OUT1?"
+    assert check_answer("OUT1 is pin 4 [lm358.pdf p.3].", [], [table], question=q).pin_confirmed == 1
+
+
+# --- LM358 page 3 as pypdf extracts it (Duy's screenshot, 2026-12-24) ---
+
+LM358_PAGE3 = """4 Pin Configuration and Functions
+Table 4-1. Pin Functions
+PIN
+I/O DESCRIPTION
+NAME LCCC(1) SOIC, SOT23-8, VSSOP, CDIP, PDIP, SO, TSSOP, CFP(1)
+IN1– 5 2 I Negative input
+IN1+ 7 3 I Positive input
+IN2– 15 6 I Negative input
+IN2+ 12 5 I Positive input
+OUT1 2 1 O Output
+OUT2 17 7 O Output
+V– 10 4 – Negative (lowest) supply or ground (for single- supply operation)
+NC 1, 3, 4, 6, 8, 9, 11, 13, 14, 16, 18, 19 – – No internal connection
+V+ 20 8 – Positive (highest) supply
+(1) For a listing of which devices are available in what packages, see Section 3.
+"""
+
+
+def test_lm358_header_and_rows():
+    table = parse_pin_table(LM358_PAGE3, "lm358.pdf", 3)
+    assert table.columns == ["LCCC", "SOIC, SOT23-8, VSSOP, CDIP, PDIP, SO, TSSOP, CFP"]
+    assert table.get("OUT2").numbers == ("17", "7") and table.get("V+").numbers == ("20", "8")
+    assert table.get("IN1–").numbers == ("5", "2")
+
+
+def test_lm358_questions_use_the_right_column():
+    tables = [parse_pin_table(LM358_PAGE3, "lm358.pdf", 3)]
+    d = pin_facts("On the LM358 in the P (PDIP) package, which pin number is OUT2?", tables)
+    assert "OUT2 is pin 7 on the" in d and "17" not in d
+    fk = pin_facts("On the LM158 in the FK (LCCC) package, which pin number is OUT1?", tables)
+    assert "OUT1 is pin 2 on the LCCC package" in fk
+    q = "On the LM358 in the D (SOIC) package, which pin number is V+, the positive supply?"
+    wrong = check_answer("V+ is pin 20 in the D (SOIC) package [lm358.pdf p.3].", [], tables, question=q)
+    assert wrong.warnings and "LCCC" in wrong.warnings[0]
+    assert check_answer("V+ is pin 8 [lm358.pdf p.3].", [], tables, question=q).pin_confirmed == 1
