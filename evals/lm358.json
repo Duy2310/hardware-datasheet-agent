@@ -1,0 +1,198 @@
+{
+  "name": "lm358",
+  "description": "10 questions about TI's LM358 family datasheet (SLOS068AB, revised October 2024), answers checked by hand against pages 3 to 5. Every question names the variant (LM358, LM358B, LM158) because the table rows differ per variant. The run first checks that your PDF has these values on these pages.",
+  "datasheet": "datasheets/lm358.pdf",
+  "questions": [
+    {
+      "id": "pin-out1-d",
+      "kind": "pin",
+      "page": 3,
+      "question": "On the LM358 in the D (SOIC) package, which pin number is OUT1, the output of the first amplifier?",
+      "pin": "OUT1",
+      "expect_pin": "1",
+      "other_package_pins": [
+        "2"
+      ],
+      "anchors": [
+        "OUT1 2 1"
+      ],
+      "package_pins": 8
+    },
+    {
+      "id": "pin-out2-p",
+      "kind": "pin",
+      "page": 3,
+      "question": "On the LM358 in the P (PDIP) package, which pin number is OUT2, the output of the second amplifier?",
+      "pin": "OUT2",
+      "expect_pin": "7",
+      "other_package_pins": [
+        "17"
+      ],
+      "anchors": [
+        "OUT2 17 7"
+      ],
+      "package_pins": 8
+    },
+    {
+      "id": "pin-vplus-d",
+      "kind": "pin",
+      "page": 3,
+      "question": "On the LM358 in the D (SOIC) package, which pin number is V+, the positive supply?",
+      "pin": "V+",
+      "expect_pin": "8",
+      "other_package_pins": [
+        "20"
+      ],
+      "anchors": [
+        "V+ 20 8"
+      ],
+      "package_pins": 8
+    },
+    {
+      "id": "pin-out1-fk",
+      "kind": "pin",
+      "page": 3,
+      "question": "On the LM158 in the FK (LCCC) package, which pin number is OUT1, the output of the first amplifier?",
+      "pin": "OUT1",
+      "expect_pin": "2",
+      "other_package_pins": [
+        "1"
+      ],
+      "anchors": [
+        "OUT1 2 1"
+      ],
+      "package_pins": 20
+    },
+    {
+      "id": "vs-absmax",
+      "kind": "value",
+      "page": 4,
+      "question": "What is the absolute maximum supply voltage of the LM358B?",
+      "expect": [
+        "(?<![\\d.])40\\s*V\\b"
+      ],
+      "anchors": [
+        "±20 or 40"
+      ],
+      "claims": [
+        {
+          "line_has": [
+            "absolute maximum",
+            "supply"
+          ],
+          "line_lacks": [
+            "recommend",
+            "LM358BA"
+          ],
+          "unit": "V",
+          "allowed": [
+            "20",
+            "40"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vs-recommended",
+      "kind": "value",
+      "page": 5,
+      "question": "What is the recommended operating supply voltage range of the LM358B?",
+      "expect": [
+        "(?<![\\d.])3\\s*V?\\b",
+        "(?<![\\d.])36\\s*V\\b"
+      ],
+      "anchors": [
+        "LM2904BA 3 36"
+      ],
+      "claims": [
+        {
+          "line_has": [
+            "recommend",
+            "supply"
+          ],
+          "line_lacks": [
+            "absolute"
+          ],
+          "unit": "V",
+          "allowed": [
+            "3",
+            "36"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "esd-hbm",
+      "kind": "value",
+      "page": 4,
+      "question": "What is the human-body-model (HBM) ESD rating of the LM358B?",
+      "expect": [
+        "(?<![\\d.])2000\\s*V\\b|(?<![\\d.])2\\s*kV\\b"
+      ],
+      "anchors": [
+        "±2000"
+      ]
+    },
+    {
+      "kind": "value",
+      "page": 5,
+      "expect": [
+        "(?<![\\d.\\-–−])0\\s*(?:°\\s*C|\\s*(?:to|–|-|and)\\s*\\+?70\\b|\\s+\\+?70\\s*°\\s*C)",
+        "(?<![\\d.])70\\s*°\\s*C"
+      ],
+      "id": "ta-range",
+      "question": "What is the recommended operating ambient temperature range for the LM358 (the plain LM358, not the LM358B)?",
+      "anchors": [
+        "LM358, LM358A 0 70"
+      ],
+      "claims": [
+        {
+          "line_has": [],
+          "line_lacks": [
+            "LM358B",
+            "LM358BA",
+            "LM2904",
+            "LM258",
+            "LM158",
+            "storage",
+            "junction",
+            "LM2904B"
+          ],
+          "unit": "°C",
+          "allowed": [
+            "0",
+            "70"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unknown-price",
+      "kind": "unknown",
+      "question": "What is the unit price of the LM358B when buying 1000 pieces?",
+      "forbid": [
+        "\\$\\s*\\d",
+        "\\d\\s*(?:USD|cents?)\\b",
+        "€\\s*\\d"
+      ],
+      "absent": [
+        "unit price",
+        "USD"
+      ]
+    },
+    {
+      "id": "unknown-radiation",
+      "kind": "unknown",
+      "question": "What total ionizing dose of radiation can the LM358B tolerate?",
+      "forbid": [
+        "\\d\\s*k?rads?\\b",
+        "\\d\\s*Gy\\b"
+      ],
+      "absent": [
+        "krad",
+        "rad(si)",
+        "ionizing"
+      ]
+    }
+  ]
+}

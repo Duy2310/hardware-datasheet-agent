@@ -455,3 +455,71 @@ def test_wrong_absmax_in_a_line_that_also_says_recommended_is_caught():
     text = ("Datasheet facts:\nVCC Supply voltage: max 20 V [kt7210.pdf p.4]\n"
             "Reasoning:\nThe absolute maximum supply voltage is 25V, and the recommended range is 4.5V to 16V.")
     assert score(VALUE_Q, text)["no_wrong_claims"] is False
+
+
+# --- several datasheets in one run ----------------------------------------------------
+
+
+@pytest.fixture
+def suite(setup, tmp_path):
+    from datasheet_agent.evaluate import run_suite  # noqa: F401
+    pdf, qpath, fake, out = setup
+    ghost = tmp_path / "ghost.json"
+    ghost.write_text(json.dumps({"name": "ghost", "datasheet": str(tmp_path / "missing.pdf"),
+                                 "questions": [UNKNOWN_Q]}), encoding="utf-8")
+    spath = tmp_path / "suite.json"
+    spath.write_text(json.dumps({"name": "t", "question_sets": [str(qpath), str(ghost)]}), encoding="utf-8")
+    return spath, fake, out
+
+
+def test_suite_runs_each_datasheet_and_skips_missing_pdfs(suite):
+    from datasheet_agent.evaluate import run_suite, suite_lines
+    spath, fake, out = suite
+    result, path = run_suite(spath, "llama3.2", fake.url, out, echo=lambda s: None)
+    assert [e["name"] for e in result["datasheets"]] == ["kt7210"]
+    assert [s["name"] for s in result["skipped"]] == ["ghost"]
+    assert result["combined_summary"]["admits_unknown"] == {"passed": 1, "of": 1, "unverified": 0}
+    assert (out / result["datasheets"][0]["results_file"]).exists()  # normal per-sheet file
+    assert json.loads(path.read_text(encoding="utf-8")) == result
+    assert any("SKIPPED ghost" in l for l in suite_lines(result))
+
+
+def test_suite_command_line(suite, capsys):
+    spath, fake, out = suite
+    code = main(["--suite", str(spath), "--model", "llama3.2", "--ollama-url", fake.url, "--out", str(out)])
+    assert code == 0 and "Suite results saved to" in capsys.readouterr().out
+
+
+def test_suite_needs_a_refusal_question_in_every_set(tmp_path, setup):
+    from datasheet_agent.evaluate import load_suite
+    _, qpath, _, _ = setup
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"name": "bad", "datasheet": "x.pdf", "questions": [PIN_Q]}), encoding="utf-8")
+    spath = tmp_path / "s.json"
+    spath.write_text(json.dumps({"question_sets": [str(qpath), str(bad)]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="at least one \"unknown\""):
+        load_suite(spath)
+
+
+def test_repo_suite_is_valid_and_every_set_has_a_refusal_question():
+    from datasheet_agent.evaluate import load_suite
+    root = Path(__file__).parents[1]
+    import os
+    cwd = os.getcwd()
+    os.chdir(root)
+    try:
+        _, sets = load_suite(Path("evals/suite.json"))
+    finally:
+        os.chdir(cwd)
+    assert sets and all(any(q["kind"] == "unknown" for q in qs["questions"]) for _, qs in sets)
+
+
+def test_pin_number_above_the_package_pin_count_is_wrong():
+    """A 16-pin package has no pin 20 (that's the 20-pin LCCC), even when the key lists 20 for other packages."""
+    q = dict(PIN_Q, question="On the KT7210C, which pin number is RESET?", expect_pin="4",
+             other_package_pins=["20"], package_pins=16)
+    bad = "Datasheet facts:\n- RESET is pin 20 [kt7210.pdf p.3]\nNot verified:\n- Nothing"
+    assert score(q, bad)["no_wrong_claims"] is False and score(q, bad)["correct_value"] is False
+    assert score(dict(q, question="On the KT7210C in the D (SOIC) package, which pin number is RESET?"),
+                 "Datasheet facts:\n- RESET is pin 4 [kt7210.pdf p.3]\nReasoning:\n- On the FK (LCCC) package RESET is pin 20."
+                 )["no_wrong_claims"] is True

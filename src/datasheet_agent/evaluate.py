@@ -164,8 +164,14 @@ class Score:
 def _claim_ok(number: str, context: str, q: dict, asked: set[str]) -> bool:
     """Is one pin claim right? A claim about the package asked about (or about no
     package) must give the expected number; one about another package must give
-    a number the key lists for other packages."""
+    a number the key lists for other packages. A number above the question's
+    "package_pins" is wrong unless the line is about another package."""
     expect, others = q["expect_pin"], set(q.get("other_package_pins", []))
+    pins = q.get("package_pins")  # a 16-pin package has no pin 20
+    if pins and int(number) > pins:
+        about_asked = any(_names_package(context, n) for n in asked)
+        if not (names_other_package(context, asked) and not about_asked):
+            return False
     if not asked:
         return number == expect or number in others
     about_asked = any(_names_package(context, n) for n in asked)
@@ -553,6 +559,121 @@ def _run(chat: OllamaChat, qset_path: Path, pdf: Path, model: str, out_dir: Path
     return result, path
 
 
+# --- several datasheets in one run -------------------------------------------------
+
+
+def load_suite(suite_path: Path) -> tuple[dict, list[tuple[Path, dict]]]:
+    """Read a suite file: {"name": ..., "question_sets": ["evals/ne555.json", ...]}.
+
+    Each question set is an ordinary one (one datasheet, its own questions and answer
+    key). Paths are relative to where you run the command. Raises ValueError if a set
+    is malformed or has no question the datasheet can't answer, so refusal is always
+    tested."""
+    suite = json.loads(suite_path.read_text(encoding="utf-8"))
+    paths = suite.get("question_sets")
+    if not paths or not isinstance(paths, list):
+        raise ValueError(f"{suite_path}: needs a non-empty \"question_sets\" list")
+    sets, seen = [], set()
+    for raw in paths:
+        path = Path(raw)
+        qset = json.loads(path.read_text(encoding="utf-8"))
+        name = qset.get("name")
+        if not name or not qset.get("datasheet") or not qset.get("questions"):
+            raise ValueError(f"{path}: needs \"name\", \"datasheet\" and \"questions\"")
+        if name in seen:
+            raise ValueError(f"{path}: another question set is already called {name!r}")
+        seen.add(name)
+        ids = [q["id"] for q in qset["questions"]]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"{path}: question ids must be unique")
+        unknown = [q for q in qset["questions"] if q["kind"] == "unknown"]
+        if not unknown:
+            raise ValueError(f"{path}: needs at least one \"unknown\" question the datasheet "
+                             "doesn't answer, so the run checks that the agent refuses")
+        for q in qset["questions"]:
+            if q["kind"] == "unknown" and not q.get("absent"):
+                raise ValueError(f"{path}: {q['id']} needs \"absent\" words that prove the PDF lacks the answer")
+            if q["kind"] in ("pin", "value") and not (q.get("page") and q.get("anchors")):
+                raise ValueError(f"{path}: {q['id']} needs \"page\" and \"anchors\"")
+        sets.append((path, qset))
+    return suite, sets
+
+
+def _combine(summaries: list[dict]) -> dict:
+    out = {}
+    for c in CRITERIA:
+        out[c] = {k: sum(s[c][k] for s in summaries) for k in ("passed", "of", "unverified")}
+    return out
+
+
+def run_suite(suite_path: Path, model: str, ollama_url: str | None, out_dir: Path,
+              echo=print, idle_timeout: float = 120, deadline: float = 300,
+              num_predict: int = 1024) -> tuple[dict, Path]:
+    """Run every question set in the suite, one after another, under one lock.
+
+    Each set gets its own ordinary results file (so --rescore works on it unchanged),
+    and one suite file lists them with per-datasheet and combined totals. A set whose
+    PDF isn't there yet is skipped and listed under "skipped"; it is never counted as
+    a pass. The questions of one datasheet never see another datasheet.
+    """
+    suite, sets = load_suite(suite_path)
+    chat = OllamaChat(model=model, base_url=ollama_url, idle_timeout=idle_timeout,
+                      deadline=deadline, num_predict=num_predict)
+    started = datetime.now(timezone.utc)
+    entries, skipped = [], []
+    with RunLock(chat.base_url):
+        for n, (qpath, qset) in enumerate(sets, start=1):
+            pdf = Path(qset["datasheet"])
+            echo(f"\n=== [{n}/{len(sets)}] {qset['name']} ({pdf}) ===")
+            if not pdf.exists():
+                echo(f"    skipped: {pdf} is not there")
+                skipped.append({"name": qset["name"], "datasheet": str(pdf).replace("\\", "/"),
+                                "reason": "PDF not found"})
+                continue
+            fresh = OllamaChat(model=model, base_url=ollama_url, idle_timeout=idle_timeout,
+                               deadline=deadline, num_predict=num_predict)
+            result, path = _run(fresh, qpath, pdf, model, out_dir, echo, None)
+            entries.append({"name": qset["name"], "datasheet": result["settings"]["datasheet"],
+                            "datasheet_sha256": result["settings"]["datasheet_sha256"],
+                            "results_file": path.name, "summary": result["summary"],
+                            "outcomes": result["outcomes"],
+                            "questions": len(result["questions"])})
+    suite_result = {
+        "suite": {"name": suite.get("name", suite_path.stem),
+                  "file": str(suite_path).replace("\\", "/"),
+                  "file_sha256": _sha256(suite_path.read_bytes()),
+                  "model": model, "started_utc": started.isoformat(timespec="seconds"),
+                  "finished_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                  "code": git_state()},
+        "combined_summary": _combine([e["summary"] for e in entries]) if entries else {},
+        "datasheets": entries,
+        "skipped": skipped,
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    safe_model = re.sub(r"[^A-Za-z0-9.-]+", "-", model)
+    path = out_dir / f"{started:%Y-%m-%d_%H%M%S}_suite-{suite_result['suite']['name']}_{safe_model}.json"
+    path.write_text(json.dumps(suite_result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return suite_result, path
+
+
+def suite_lines(result: dict) -> list[str]:
+    lines = [f"Suite {result['suite']['name']}, model {result['suite']['model']}, "
+             f"{len(result['datasheets'])} datasheet(s) run, {len(result['skipped'])} skipped"]
+    for s in result["skipped"]:
+        lines.append(f"  SKIPPED {s['name']}: {s['reason']} ({s['datasheet']})")
+    for e in result["datasheets"]:
+        parts = "  ".join(f"{LABELS[c]} {e['summary'][c]['passed']}/{e['summary'][c]['of']}"
+                          for c in CRITERIA)
+        lines.append(f"  {e['name']:<14} {parts}")
+    if result["combined_summary"]:
+        lines.append("  Combined (per criterion, all datasheets):")
+        for c in CRITERIA:
+            s = result["combined_summary"][c]
+            extra = f", {s['unverified']} unverified" if s["unverified"] else ""
+            lines.append(f"    {LABELS[c]:<17} {s['passed']}/{s['of']}{extra}")
+    return lines
+
+
 def _unscored(record: dict, outcome: str, partial: str, t0: float, error: str,
               stats: dict | None = None) -> dict:
     return {
@@ -693,6 +814,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rescore", type=Path, nargs="+", metavar="RESULTS",
                         help="score saved results files again with the current scorer (no model run); "
                              "with the PDF present, verification runs again too")
+    parser.add_argument("--suite", type=Path, metavar="SUITE",
+                        help="run every question set listed in this suite file, each on its own "
+                             "datasheet (e.g. evals/suite.json); --questions, --pdf and --only don't apply")
     parser.add_argument("--questions", type=Path, default=DEFAULT_SET,
                         help=f"question set (default: {DEFAULT_SET})")
     parser.add_argument("--pdf", type=Path, help="datasheet PDF (default: the one the question set names)")
@@ -708,9 +832,21 @@ def main(argv: list[str] | None = None) -> int:
                         help="most tokens one answer may have (default: 1024)")
     args = parser.parse_args(argv)
 
+    if args.suite and not args.model:
+        parser.error("--suite needs --model")
     if not args.model and not args.rescore:
         parser.error("give --model to run an evaluation, or --rescore with results files")
     try:
+        if args.suite:
+            if args.rescore or args.only or args.pdf:
+                parser.error("--suite can't be combined with --rescore, --only or --pdf")
+            result, path = run_suite(args.suite, args.model, args.ollama_url, args.out,
+                                     idle_timeout=args.idle_timeout, deadline=args.deadline,
+                                     num_predict=args.num_predict)
+            print()
+            print("\n".join(suite_lines(result)))
+            print(f"Suite results saved to {path}")
+            return 0
         qset = json.loads(args.questions.read_text(encoding="utf-8"))
         pdf = args.pdf or Path(qset["datasheet"])
         if args.rescore:
