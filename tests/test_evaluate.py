@@ -512,3 +512,14 @@ def test_repo_suite_is_valid_and_every_set_has_a_refusal_question():
     finally:
         os.chdir(cwd)
     assert sets and all(any(q["kind"] == "unknown" for q in qs["questions"]) for _, qs in sets)
+
+
+def test_pin_number_above_the_package_pin_count_is_wrong():
+    """A 16-pin package has no pin 20 (that's the 20-pin LCCC), even when the key lists 20 for other packages."""
+    q = dict(PIN_Q, question="On the KT7210C, which pin number is RESET?", expect_pin="4",
+             other_package_pins=["20"], package_pins=16)
+    bad = "Datasheet facts:\n- RESET is pin 20 [kt7210.pdf p.3]\nNot verified:\n- Nothing"
+    assert score(q, bad)["no_wrong_claims"] is False and score(q, bad)["correct_value"] is False
+    assert score(dict(q, question="On the KT7210C in the D (SOIC) package, which pin number is RESET?"),
+                 "Datasheet facts:\n- RESET is pin 4 [kt7210.pdf p.3]\nReasoning:\n- On the FK (LCCC) package RESET is pin 20."
+                 )["no_wrong_claims"] is True

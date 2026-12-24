@@ -164,8 +164,14 @@ class Score:
 def _claim_ok(number: str, context: str, q: dict, asked: set[str]) -> bool:
     """Is one pin claim right? A claim about the package asked about (or about no
     package) must give the expected number; one about another package must give
-    a number the key lists for other packages."""
+    a number the key lists for other packages. A number above the question's
+    "package_pins" is wrong unless the line is about another package."""
     expect, others = q["expect_pin"], set(q.get("other_package_pins", []))
+    pins = q.get("package_pins")  # a 16-pin package has no pin 20
+    if pins and int(number) > pins:
+        about_asked = any(_names_package(context, n) for n in asked)
+        if not (names_other_package(context, asked) and not about_asked):
+            return False
     if not asked:
         return number == expect or number in others
     about_asked = any(_names_package(context, n) for n in asked)

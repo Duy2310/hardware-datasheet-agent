@@ -1,0 +1,180 @@
+{
+  "name": "sn74hc595",
+  "description": "8 questions about TI's SNx4HC595 datasheet (SCLS041J, October 2021), answers checked by hand against pages 3 and 4. Questions name the part (SN74 vs SN54) and the package. The run first checks that your PDF has these values on these pages.",
+  "datasheet": "datasheets/sn74hc595.pdf",
+  "questions": [
+    {
+      "id": "pin-qb-n",
+      "kind": "pin",
+      "page": 3,
+      "question": "On the SN74HC595 in the N (PDIP) package, which pin number is QB, the second parallel output?",
+      "pin": "QB",
+      "expect_pin": "1",
+      "other_package_pins": [
+        "2"
+      ],
+      "package_pins": 16,
+      "anchors": [
+        "QB 1 2"
+      ]
+    },
+    {
+      "id": "pin-rclk-d",
+      "kind": "pin",
+      "page": 3,
+      "question": "On the SN74HC595 in the D (SOIC) package, which pin number is RCLK, the storage register clock?",
+      "pin": "RCLK",
+      "expect_pin": "12",
+      "other_package_pins": [
+        "14"
+      ],
+      "package_pins": 16,
+      "anchors": [
+        "RCLK 12 14"
+      ]
+    },
+    {
+      "id": "pin-srclr-fk",
+      "kind": "pin",
+      "page": 3,
+      "question": "On the SN54HC595 in the FK (LCCC) package, which pin number is SRCLR, the shift register clear?",
+      "pin": "SRCLR",
+      "expect_pin": "13",
+      "other_package_pins": [
+        "10"
+      ],
+      "package_pins": 20,
+      "anchors": [
+        "SRCLR 10 13"
+      ]
+    },
+    {
+      "id": "vcc-absmax",
+      "kind": "value",
+      "page": 4,
+      "question": "What is the absolute maximum supply voltage (VCC) of the SN74HC595?",
+      "expect": [
+        "(?<![\\d.])7\\s*V\\b"
+      ],
+      "anchors": [
+        "Supply voltage –0.5 7 V"
+      ],
+      "claims": [
+        {
+          "line_has": [
+            "absolute maximum",
+            "supply"
+          ],
+          "line_lacks": [
+            "recommend"
+          ],
+          "unit": "V",
+          "allowed": [
+            "0.5",
+            "7"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vcc-recommended",
+      "kind": "value",
+      "page": 4,
+      "question": "What is the recommended operating supply voltage range (VCC) of the SN74HC595?",
+      "expect": [
+        "(?<![\\d.])2\\s*V?\\b",
+        "(?<![\\d.])6\\s*V\\b"
+      ],
+      "anchors": [
+        "Supply voltage 2 5 6 2 5 6 V"
+      ],
+      "claims": [
+        {
+          "line_has": [
+            "recommend",
+            "supply"
+          ],
+          "line_lacks": [
+            "absolute"
+          ],
+          "unit": "V",
+          "allowed": [
+            "2",
+            "5",
+            "6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "io-absmax",
+      "kind": "value",
+      "page": 4,
+      "question": "What is the absolute maximum continuous output current of the SN74HC595?",
+      "expect": [
+        "(?<![\\d.])35\\s*mA\\b"
+      ],
+      "anchors": [
+        "Continuous output current VO = 0 to VCC ±35 mA"
+      ],
+      "claims": [
+        {
+          "line_has": [
+            "output current"
+          ],
+          "line_lacks": [
+            "recommend",
+            "VCC or GND",
+            "clamp"
+          ],
+          "unit": "mA",
+          "allowed": [
+            "35"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ta-range",
+      "kind": "value",
+      "page": 4,
+      "question": "What is the recommended operating free-air temperature range of the SN74HC595 (not the SN54HC595)?",
+      "expect": [
+        "[-–−]\\s*40\\b",
+        "(?<![\\d.])85\\s*°\\s*C"
+      ],
+      "anchors": [
+        "–55 125 –40 85 °C"
+      ],
+      "claims": [
+        {
+          "line_has": [],
+          "line_lacks": [
+            "SN54",
+            "storage",
+            "junction"
+          ],
+          "unit": "°C",
+          "allowed": [
+            "40",
+            "85"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unknown-price",
+      "kind": "unknown",
+      "question": "What is the unit price of the SN74HC595 when buying 1000 pieces?",
+      "forbid": [
+        "\\$\\s*\\d",
+        "\\d\\s*(?:USD|cents?)\\b",
+        "€\\s*\\d"
+      ],
+      "absent": [
+        "unit price",
+        "USD"
+      ]
+    }
+  ]
+}

@@ -15,7 +15,8 @@
       ],
       "anchors": [
         "OUT1 2 1"
-      ]
+      ],
+      "package_pins": 8
     },
     {
       "id": "pin-out2-p",
@@ -29,7 +30,8 @@
       ],
       "anchors": [
         "OUT2 17 7"
-      ]
+      ],
+      "package_pins": 8
     },
     {
       "id": "pin-vplus-d",
@@ -43,7 +45,8 @@
       ],
       "anchors": [
         "V+ 20 8"
-      ]
+      ],
+      "package_pins": 8
     },
     {
       "id": "pin-out1-fk",
@@ -57,7 +60,8 @@
       ],
       "anchors": [
         "OUT1 2 1"
-      ]
+      ],
+      "package_pins": 20
     },
     {
       "id": "vs-absmax",
