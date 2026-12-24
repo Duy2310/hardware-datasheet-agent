@@ -230,21 +230,25 @@ class OllamaChat(LocalChat):
             ) from e
         return [m.get("name", "") for m in data.get("models", [])]
 
-    def choose_model(self) -> str | None:
-        """Make sure the model exists; switch to an installed one if it doesn't.
+    def choose_model(self) -> None:
+        """Check that the model exists. Raises OllamaError if Ollama isn't running,
+        has no models, or doesn't have this one.
 
-        Returns a note for the user when the model changed, else None.
+        It never switches to another model: answers (and eval scores) from a model
+        you didn't ask for are worse than an error.
         """
         installed = self.installed_models()
         if not installed:
             raise OllamaError(
-                f"Ollama has no models yet. Download one with: ollama pull {DEFAULT_OLLAMA_MODEL}"
+                f"Ollama has no models yet. Download one with: ollama pull {self.model}"
             )
         wanted = self.model if ":" in self.model else f"{self.model}:latest"
         if self.model in installed or wanted in installed:
-            return None
-        previous, self.model = self.model, installed[0]
-        return f"Model {previous} isn't downloaded; using {self.model} instead."
+            return
+        raise OllamaError(
+            f"Model {self.model} isn't downloaded in Ollama. Installed: {', '.join(installed)}. "
+            f"Download it with: ollama pull {self.model}, or pick an installed one with --model."
+        )
 
     def _open_stream(self, body: bytes, lines: "queue.Queue", sockets: list,
                      cancelled: threading.Event) -> None:
