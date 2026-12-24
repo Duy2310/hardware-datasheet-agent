@@ -191,7 +191,7 @@ def test_run_scores_and_saves_results(setup):
 
 def test_run_refuses_a_missing_model(setup):
     pdf, qpath, fake, out = setup
-    with pytest.raises(OllamaError, match="isn't downloaded"):
+    with pytest.raises(OllamaError, match="isn't downloaded in Ollama. Installed"):
         run(qpath, pdf, "llama3.1:8b", fake.url, out, echo=lambda s: None)
     assert not out.exists()
 

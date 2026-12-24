@@ -429,9 +429,7 @@ def _run(chat: OllamaChat, qset_path: Path, pdf: Path, model: str, out_dir: Path
             "revision?):\n  " + "\n  ".join(problems)
         )
 
-    note = chat.choose_model()
-    if note:  # never score a different model than the one asked for
-        raise OllamaError(f"Model {model} isn't downloaded in Ollama (ollama pull {model}).")
+    chat.choose_model()  # raises if the model isn't downloaded: never score another one
     chat.add_datasheet(sheet)
     names = [row.name for t in chat.pin_tables for row in t.rows]
 

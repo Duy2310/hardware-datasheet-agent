@@ -64,14 +64,12 @@ def make_chat(backend: str, model: str | None, effort: str | None, ollama_url: s
     if backend in ("ollama", "auto"):
         chat = OllamaChat(**({"model": model} if model else {}), base_url=ollama_url)
         try:
-            note = chat.choose_model()
+            chat.choose_model()
         except OllamaError as e:
             if backend == "ollama":
                 raise
             print(yellow(f"{e}\nStarting in mock mode (no AI model) for now.\n"))
             return MockChat()
-        if note:
-            print(yellow(note))
         return chat
 
     if backend == "claude":

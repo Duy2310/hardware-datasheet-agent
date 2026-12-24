@@ -103,14 +103,15 @@ def test_ollama_keeps_history_and_drops_made_up_pages(ollama, demo_pdf):
     assert msgs[1]["content"] == "absolute maximum input voltage?"
 
 
-def test_ollama_switches_to_an_installed_model(demo_pdf):
-    fake = FakeOllama(models=["qwen2.5:7b"])
+def test_ollama_does_not_switch_to_another_installed_model():
+    fake = FakeOllama(models=["qwen2.5:7b", "phi3:mini"])
     try:
         chat = OllamaChat(model="llama3.1:8b", base_url=fake.url)
-        assert "using qwen2.5:7b" in chat.choose_model()
-        chat.add_datasheet(load_datasheet(demo_pdf))
-        chat.ask("tab pin?")
-        assert fake.requests[0]["model"] == "qwen2.5:7b"
+        with pytest.raises(OllamaError) as e:
+            chat.choose_model()
+        msg = str(e.value)
+        assert "llama3.1:8b" in msg and "qwen2.5:7b, phi3:mini" in msg and "ollama pull llama3.1:8b" in msg
+        assert chat.model == "llama3.1:8b"  # unchanged
     finally:
         fake.close()
 
