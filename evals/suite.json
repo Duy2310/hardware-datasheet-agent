@@ -1,5 +1,8 @@
 {
   "name": "all-datasheets",
   "description": "Every question set below is run on its own datasheet. Add a new datasheet by writing evals/<part>.json (see evals/TEMPLATE.md) and listing it here. A set whose PDF isn't in datasheets/ yet is skipped, not passed.",
-  "question_sets": ["evals/ne555.json"]
+  "question_sets": [
+    "evals/ne555.json",
+    "evals/lm358.json"
+  ]
 }
