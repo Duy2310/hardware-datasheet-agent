@@ -88,6 +88,8 @@ def _header_columns(lines: list[str], ncols: int) -> list[str]:
     if one_line:
         return one_line
     start = next((i for i, l in enumerate(lines) if l.strip().upper() in ("NO.", "NO", "PIN NO.")), None)
+    if start is None:  # SN74HC595 (p.3): a lone 'NAME' line, then the packages of each column
+        start = next((i for i, l in enumerate(lines) if l.strip().upper() == "NAME"), None)
     if start is None:
         return [f"column {i + 1}" for i in range(ncols)]
     groups: list[str] = []
@@ -102,8 +104,8 @@ def _header_columns(lines: list[str], ncols: int) -> list[str]:
             groups[-1] += " " + line
         else:
             groups.append(line)
-        joining = line.endswith(",")
-    groups = [g.rstrip(",") for g in groups]
+        joining = line.endswith(",") or tokens[-1].lower() == "or"  # 'SSOP, or' / 'TSSOP'
+    groups = [re.sub(r",?\s+or\s+", ", ", g).rstrip(",") for g in groups]
     return groups if len(groups) == ncols else [f"column {i + 1}" for i in range(ncols)]
 
 
