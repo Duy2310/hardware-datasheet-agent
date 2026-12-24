@@ -298,6 +298,7 @@ class OllamaChat(LocalChat):
         cancelled = threading.Event()
         threading.Thread(target=self._open_stream, args=(body, lines, sockets, cancelled), daemon=True).start()
         last = next_progress = started
+        finished = False  # saw the chunk with "done": true
         try:
             while True:
                 now = time.monotonic()
@@ -315,14 +316,27 @@ class OllamaChat(LocalChat):
                     continue
                 last = time.monotonic()
                 if kind == "end":
+                    if not finished:
+                        # Ollama crashed or the connection dropped mid-answer. Without
+                        # this the cut-off text would be scored as a complete answer.
+                        raise OllamaError(
+                            "Ollama closed the connection before the answer was complete "
+                            "(did it crash or run out of memory?)."
+                        )
                     return
                 if kind == "error":
                     raise item
                 if not item.strip():
                     continue
-                chunk = json.loads(item)
+                try:
+                    chunk = json.loads(item)
+                except ValueError as e:
+                    raise OllamaError(f"Ollama sent a reply that isn't valid JSON: {item[:80]!r}") from e
+                if not isinstance(chunk, dict):
+                    raise OllamaError(f"Ollama sent an unexpected reply: {item[:80]!r}")
                 if chunk.get("error"):
                     raise OllamaError(f"Ollama error: {chunk['error']}")
+                finished = finished or bool(chunk.get("done"))
                 yield chunk
         finally:
             cancelled.set()

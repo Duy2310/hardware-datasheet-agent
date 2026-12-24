@@ -16,7 +16,7 @@ from fake_ollama import FakeOllama
 from datasheet_agent.demo import write_pdf
 from datasheet_agent.evaluate import main, rescore, run
 from datasheet_agent.library import load_datasheet
-from datasheet_agent.local import OllamaChat, OllamaTimeout
+from datasheet_agent.local import OllamaChat, OllamaError, OllamaTimeout
 
 DATA = Path(__file__).parent / "data"
 PAGES = [
@@ -82,6 +82,20 @@ def test_deadline_holds_while_a_read_is_blocked(fake, sheet):
     assert e.value.kind == "deadline" and e.value.partial == "Datasheet facts:\n- RESET "
 
 
+def test_cut_off_stream_is_an_error_not_an_answer(fake, sheet):
+    fake.cut_after = 3  # Ollama died after three words, no "done" chunk
+    chat = chat_for(fake, sheet)
+    with pytest.raises(OllamaError, match="before the answer was complete"):
+        chat.ask(QUESTIONS[0]["question"])
+
+
+def test_non_json_line_is_an_ollama_error(fake, sheet):
+    fake.garbage_after = 2  # e.g. a proxy answering with an HTML error page
+    chat = chat_for(fake, sheet)
+    with pytest.raises(OllamaError, match="isn't valid JSON"):
+        chat.ask(QUESTIONS[0]["question"])
+
+
 def test_idle_timeout_when_nothing_arrives(fake, sheet):
     fake.stall_after = 0  # like a model that never starts answering
     chat = chat_for(fake, sheet, idle_timeout=0.5, deadline=30)
@@ -104,6 +118,19 @@ def test_deadline_stops_an_answer_that_keeps_streaming(fake, sheet):
             break
         time.sleep(0.05)
     assert fake.disconnects == 1
+
+
+def test_run_records_a_cut_off_answer_as_error_not_accuracy(fake, qpath, sheet, tmp_path):
+    def cut_second(body):
+        fake.cut_after = 3 if "FN (LCC)" in body["messages"][-1]["content"].rsplit("Question:", 1)[1] else None
+        return reply(body)
+
+    fake.reply = cut_second
+    _, path = run(qpath, sheet.path, "llama3.2", fake.url, tmp_path / "out", echo=lambda s: None)
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert [q["outcome"] for q in saved["questions"]] == ["completed", "error", "completed"]
+    assert "before the answer was complete" in saved["questions"][1]["error"]
+    assert saved["summary"]["correct_value"] == {"passed": 2, "of": 2, "unverified": 0}
 
 
 def test_output_is_bounded_and_progress_is_reported(fake, sheet):
