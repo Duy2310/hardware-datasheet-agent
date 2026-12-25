@@ -26,6 +26,7 @@ from datasheet_agent.verify import (
     parse_pin_table,
     parse_ratings,
     pin_facts,
+    without_asked_pin_rows,
     rating_facts,
 )
 
@@ -807,3 +808,50 @@ def test_lm358_out1_soic_is_pin_1_not_the_lccc_pin():
     assert "OUT1 is pin 1 on the SOIC package" in pin_facts(q, tables)
     assert check_answer("OUT1 is pin 1 [lm358.pdf p.3].", [], tables, question=q).pin_confirmed == 1
     assert check_answer("OUT1 is pin 2 [lm358.pdf p.3].", [], tables, question=q).warnings
+
+
+# --- 2026-12-25 suite: llama3.2 answered with the other package's number, which sat in the raw table row ---
+
+def _excerpt(question, page_text, doc, tables):
+    return without_asked_pin_rows(page_text, doc, 3, question, tables)
+
+
+def test_asked_pin_row_loses_the_other_packages_number_lm358():
+    tables = [parse_pin_table(LM358_PAGE3, "lm358.pdf", 3)]
+    q = "On the LM358 in the D (SOIC) package, which pin number is OUT1, the output of the first amplifier?"
+    facts, excerpt = pin_facts(q, tables), _excerpt(q, LM358_PAGE3, "lm358.pdf", tables)
+    assert "OUT1 is pin 1 on the SOIC package" in facts and "pin 2" not in facts
+    assert "OUT1 (pin number: see CHECKED FACTS) O Output" in excerpt
+    assert "OUT1 2 1" not in excerpt
+    assert "OUT2 17 7 O Output" in excerpt  # rows the question does not ask about stay
+
+
+def test_asked_pin_row_loses_the_other_packages_number_sn74hc595():
+    tables = [parse_pin_table(SN74HC595_PAGE3, "sn74hc595.pdf", 3)]
+    for q, name, raw, other in (
+        ("On the SN74HC595 in the N (PDIP) package, which pin number is QB?", "QB", "QB 1 2", "pin 2"),
+        ("On the SN74HC595 in the D (SOIC) package, which pin number is RCLK?", "RCLK", "RCLK 12 14", "pin 14"),
+    ):
+        facts, excerpt = pin_facts(q, tables), _excerpt(q, SN74HC595_PAGE3, "sn74hc595.pdf", tables)
+        assert other not in facts
+        assert raw not in excerpt and f"{name} (pin number: see CHECKED FACTS)" in excerpt
+        assert "QC 2 3 O QC Output" in excerpt
+
+
+def test_pin_rows_stay_when_no_pin_is_asked_or_page_differs():
+    tables = [parse_pin_table(LM358_PAGE3, "lm358.pdf", 3)]
+    q = "What is the maximum supply voltage?"
+    assert _excerpt(q, LM358_PAGE3, "lm358.pdf", tables) == LM358_PAGE3
+    other_page = "On the LM358 in the D (SOIC) package, which pin number is OUT1?"
+    assert without_asked_pin_rows(LM358_PAGE3, "lm358.pdf", 4, other_page, tables) == LM358_PAGE3
+
+
+def test_the_model_prompt_has_only_the_asked_packages_number(make_pdf):
+    from datasheet_agent.local import OllamaChat
+    from datasheet_agent.library import load_datasheet
+    chat = OllamaChat(base_url="http://127.0.0.1:9")
+    chat.add_datasheet(load_datasheet(make_pdf("lm358.pdf", ["LM358", "x", LM358_PAGE3])))
+    q = "On the LM358 in the D (SOIC) package, which pin number is OUT1, the output of the first amplifier?"
+    prompt = chat.build_messages(q, chat.find_passages(q))[-1]["content"]
+    assert "OUT1 is pin 1 on the SOIC package" in prompt
+    assert "OUT1 2 1" not in prompt and "LCCC" not in prompt.split("Datasheet excerpts")[0]

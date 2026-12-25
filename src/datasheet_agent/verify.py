@@ -294,6 +294,36 @@ def pin_facts(question: str, tables: list[PinTable]) -> str:
     return "\n\n".join(blocks)
 
 
+def without_asked_pin_rows(text: str, document: str, page: int, question: str,
+                           tables: list[PinTable]) -> str:
+    """Excerpt text for the model with the asked pins' table rows made number-free.
+
+    The CHECKED FACTS give one number, for the asked package. The raw row beside it
+    ('OUT1 2 1 O Output' on LM358 p.3) holds every package's number, and llama3.2
+    answered from the row: LCCC pin 2 for the D package, OUT1 (2026-12-25 003944);
+    SN74HC595 QB on PDIP and RCLK on SOIC the same (004028). So the row loses its
+    numbers: 'OUT1 (pin number: see CHECKED FACTS) O Output'. Other rows stay.
+    Verification still reads the full page text.
+    """
+    rows = {r.name: r for t, r in mentioned_pins(question, tables)
+            if t.document == document and t.page == page}
+    if not rows:
+        return text
+    lines = []
+    for line in text.splitlines():
+        tokens = line.split()
+        row = rows.get(tokens[0]) if tokens else None
+        if row:
+            ncols = len(row.numbers)
+            nums = [t.rstrip(",") for t in tokens[1:1 + ncols]]
+            if len(nums) == ncols and all((n in _DASH) if want is None else n == want
+                                          for n, want in zip(nums, row.numbers)):
+                rest = " ".join(tokens[1 + ncols:])
+                line = f"{row.name} (pin number: see CHECKED FACTS) {rest}".rstrip()
+        lines.append(line)
+    return "\n".join(lines)
+
+
 _PIN_NUMBER = r"\b(?i:pins?)\s*(?i:no\.?\s*|number\s*|#)?(\d+)"
 #: Between a pin number and the name in "pin 8 on the D (SOIC), P (PDIP) package is VCC".
 PACKAGE_GAP = r"\s+(?i:on|in|for)\s+(?i:the\s+)?[^.\n;]{0,80}?\b(?i:packages?)\s+(?i:is|=|:)\s*(?i:the\s+)?"

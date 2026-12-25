@@ -37,6 +37,7 @@ from .verify import (
     mentioned_pins,
     pin_facts,
     rating_facts,
+    without_asked_pin_rows,
 )
 
 DEFAULT_OLLAMA_MODEL = "llama3.1:8b"
@@ -379,7 +380,11 @@ class OllamaChat(LocalChat):
         messages = [{"role": "system", "content": LOCAL_SYSTEM_PROMPT}]
         for q, a in self.turns[-self.history_turns:]:
             messages += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
-        excerpts = "\n\n".join(f"[{p.label()}]\n{without_section_numbers(p.text)}" for p in passages)
+        excerpts = "\n\n".join(
+            f"[{p.label()}]\n"
+            + without_asked_pin_rows(without_section_numbers(p.text), p.document, p.page,
+                                     question, self.pin_tables)
+            for p in passages)
         facts = self.checked_facts(question)
         checked = f"CHECKED FACTS:\n{facts}\n\n" if facts else ""
         note = f"\n\n{self.RETRY_NOTE}" if retry else ""
